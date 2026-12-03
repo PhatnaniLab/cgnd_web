@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ q }} · CGND gene expression{% end %}
+{% block body %}
+{% if hits %}
+<h1>Several genes match “{{ q }}”</h1>
+<ul>{% for gene, symbol in hits %}<li><a href="/gene/{{ gene }}">{{ symbol }}</a> <small>{{ gene }}</small></li>{% end %}</ul>
+{% else %}
+<h1>No gene matches “{{ q }}”</h1>
+{% if suggestions %}
+<p>Did you mean: {% for s in suggestions %}<a href="/search?q={{ url_escape(s) }}">{{ s }}</a> {% end %}</p>
+{% end %}
+{% end %}
+{% end %}

@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Claude
+CLAUDE.md
+
+# Data (keep folder, ignore contents)
+raw_data/*
+!raw_data/.gitkeep
+
+# Built lookup database (python -m cgnd_web.build)
+data/

@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cgnd_web"
+version = "0.1.0"
+description = "Web interface for CGND summary data"
+requires-python = ">=3.13"
+dependencies = ["tornado>=6.6", "anndata", "numpy", "pandas", "matplotlib", "pha-plots"]
+
+[tool.setuptools.packages.find]
+include = ["cgnd_web*"]
+
+[tool.setuptools.package-data]
+cgnd_web = ["templates/**/*", "static/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
