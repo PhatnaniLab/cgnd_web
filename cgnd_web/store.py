@@ -2,13 +2,25 @@
 import sqlite3
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
+
+
+MATRICES = ['bulk', 'sn_coarse', 'sn_fine']  # per-sample log2(CPM + 1), genes x samples, beside the database
+
+
+def matrix_path(db, name):
+    return Path(db).with_suffix(f'.{name}.npy')
 
 
 class Store:
     def __init__(self, path):
         uri = Path(path).resolve().as_uri() + '?mode=ro'
         self.con = sqlite3.connect(uri, uri=True, check_same_thread=False)
+        # memory-mapped: a gene's row is read from disk only when asked for
+        self.matrices = {m: np.load(matrix_path(path, m), mmap_mode='r') for m in MATRICES}
+        self.sample_tables = {m: self._df(f'SELECT * FROM {m}_samples ORDER BY idx') for m in MATRICES}
+        self.pca_variance = self._df('SELECT variance_ratio FROM bulk_pca ORDER BY pc').variance_ratio.tolist()
 
     def _df(self, sql, *args):
         return pd.read_sql_query(sql, self.con, params=args)
@@ -41,6 +53,11 @@ class Store:
 
     def bf(self, gene):
         return self._df('SELECT tissue, region, diagnosis, bf, l2fc FROM bf WHERE gene = ?', gene)
+
+    def expression(self, matrix, gene):
+        """The matrix's samples with this gene's log2(CPM + 1) as 'value', or None if it was not measured."""
+        row = self.con.execute(f'SELECT idx FROM {matrix}_genes WHERE gene = ?', (gene,)).fetchone()
+        return row and self.sample_tables[matrix].assign(value=self.matrices[matrix][row[0]])
 
     def de(self, gene, dataset):
         return self._df('SELECT tissue, grp, base_mean, l2fc, pvalue, padj FROM de WHERE gene = ? AND dataset = ?',

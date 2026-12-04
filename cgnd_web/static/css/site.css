@@ -8,8 +8,3 @@ h1 small, li small { color: #888; font-weight: normal; font-size: .6em; }
 h2 { margin-top: 2rem; }
 .note { color: #666; font-size: .9em; }
 .figure { max-width: 100%; }
-table.de { border-collapse: collapse; font-size: .9em; }
-.de th, .de td { padding: .2rem .6rem; border: 1px solid #e3e3e3; }
-.de th { text-align: left; font-weight: 500; background: #fafafa; }
-.de td { text-align: right; font-variant-numeric: tabular-nums; }
-.de td.sig { font-weight: 700; }

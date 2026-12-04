@@ -1,14 +1,21 @@
 import argparse
 import asyncio
+import hashlib
 from pathlib import Path
 
 import tornado.web
 
-from .handlers.gene import GeneHandler, SpatialHandler
+from .handlers.gene import FIGURES, FigureHandler, GeneHandler
 from .handlers.search import IndexHandler, SearchHandler, SuggestHandler
 from .store import Store
 
 HERE = Path(__file__).parent
+
+
+def figure_version(db):
+    """Changes whenever the plotting code or the database does, so browsers drop cached figures."""
+    stamp = (HERE / 'plots.py').read_bytes() + str(Path(db).stat().st_mtime_ns).encode()
+    return hashlib.sha1(stamp).hexdigest()[:8]
 
 
 def make_app(db, debug=False):
@@ -17,9 +24,9 @@ def make_app(db, debug=False):
         (r'/search', SearchHandler),
         (r'/api/suggest', SuggestHandler),
         (r'/gene/([^/]+)', GeneHandler),
-        (r'/gene/([^/]+)/spatial\.svg', SpatialHandler),
+        (rf'/gene/([^/]+)/({"|".join(FIGURES)})\.svg', FigureHandler),
     ], template_path=HERE / 'templates', static_path=HERE / 'static', store=Store(db),
-        compress_response=True, debug=debug)
+        figure_version=figure_version(db), compress_response=True, debug=debug)
 
 
 async def serve(port, db, debug):

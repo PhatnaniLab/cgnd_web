@@ -43,7 +43,8 @@ def test_search_lists_duplicates_and_misses(fetch):
 
 def test_gene_page(fetch):
     r = fetch('/gene/ENSG01')
-    assert r.code == 200 and b'STMN2' in r.body and b'1.50' in r.body
+    assert r.code == 200 and b'STMN2' in r.body and b'data-param="tissue"' in r.body
+    assert b'spatial.svg?v=' in r.body  # versioned so browsers refetch after updates
     assert fetch('/gene/stmn2').headers['Location'] == '/search?q=stmn2'
 
 
@@ -52,6 +53,9 @@ def test_spatial_svg(fetch):
     assert r.headers['Content-Type'] == 'image/svg+xml' and b'<svg' in r.body
     assert fetch('/gene/ENSG01/spatial.svg?cmap=magma').code == 200
     assert fetch('/gene/ENSG01/spatial.svg?cmap=bogus').code == 400
+    for name in ['pca.svg', 'bulk.svg', 'sn_coarse.svg', 'sn_fine.svg?tissue=Spinal_Cord', 'sn_fine.svg?tissue=Hippocampus']:
+        assert b'<svg' in fetch(f'/gene/ENSG01/{name}').body, name
+    assert fetch('/gene/ENSG01/sn_fine.svg?tissue=bogus').code == 400
     assert fetch('/gene/NOPE/spatial.svg').code == 404
 
 

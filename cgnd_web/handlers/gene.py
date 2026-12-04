@@ -7,29 +7,17 @@ from tornado.web import HTTPError
 from .. import plots
 from . import BaseHandler
 
-# (dataset, heading, what each row compares)
-DE_TABLES = [
-    ('bulk', 'Bulk RNA-seq', 'Group'),
-    ('sn_coarse', 'snRNA-seq: cell types', 'Cell type'),
-    ('sn_fine', 'snRNA-seq: cell subtypes', 'Cell subtype'),
-]
+# Figure name -> (draw function, *its arguments) for a store, gene, colormap and snRNA-seq tissue
+FIGURES = {
+    'spatial': lambda s, gene, cmap, tissue: (plots.spatial_svg, s.spatial(gene), s.bf(gene), s.samples(), cmap),
+    'pca': lambda s, gene, cmap, tissue: (plots.pca_svg, s.expression('bulk', gene), s.pca_variance, cmap),
+    'bulk': lambda s, gene, cmap, tissue: (plots.bulk_svg, s.expression('bulk', gene), s.de(gene, 'bulk')),
+    'sn_coarse': lambda s, gene, cmap, tissue: (
+        plots.sn_svg, s.expression('sn_coarse', gene), s.de(gene, 'sn_coarse'), tissue),
+    'sn_fine': lambda s, gene, cmap, tissue: (
+        plots.sn_svg, s.expression('sn_fine', gene), s.de(gene, 'sn_fine'), tissue),
+}
 PLOTTER = ThreadPoolExecutor(1)  # matplotlib is not thread safe: draw one figure at a time
-
-
-def grid(df):
-    """Pivot a long DE table into (tissues, {group: {tissue: row}})."""
-    rows = {}
-    for r in df.sort_values('grp').itertuples():
-        rows.setdefault(r.grp, {})[r.tissue] = r
-    return sorted(df.tissue.unique()), rows
-
-
-def fc_color(l2fc, lim=2):
-    """Background for a log2 fold change: red up, blue down, stronger up to |lim|."""
-    if l2fc != l2fc:
-        return 'transparent'
-    alpha = min(abs(l2fc) / lim, 1) * 0.6
-    return f'rgba(214,39,40,{alpha:.2f})' if l2fc > 0 else f'rgba(31,119,180,{alpha:.2f})'
 
 
 class GeneHandler(BaseHandler):
@@ -37,20 +25,23 @@ class GeneHandler(BaseHandler):
         symbol = self.store.symbol(gene)
         if symbol is None:  # a symbol or lower-case id: let search resolve it
             return self.redirect(f'/search?q={url_escape(gene)}')
-        tables = [(title, label, *grid(self.store.de(gene, ds))) for ds, title, label in DE_TABLES]
-        self.render('gene.html', gene=gene, symbol=symbol, tables=tables, fc_color=fc_color,
-                    bf_sig=plots.BF_SIG, cmaps=plots.CMAPS, cmap=plots.CMAP)
+        self.render('gene.html', gene=gene, symbol=symbol, bulk=self.store.expression('bulk', gene) is not None,
+                    bf_sig=plots.BF_SIG, cmaps=plots.CMAPS, cmap=plots.CMAP, sn_tissues=plots.SN_TISSUES,
+                    version=self.settings['figure_version'])
 
 
-class SpatialHandler(BaseHandler):
-    async def get(self, gene):
+class FigureHandler(BaseHandler):
+    async def get(self, gene, name):
         if self.store.symbol(gene) is None:
             raise HTTPError(404)
         cmap = self.get_argument('cmap', plots.CMAP)
-        if cmap not in plots.CMAPS:
-            raise HTTPError(400, reason=f'Unknown colormap {cmap}')
-        svg = await IOLoop.current().run_in_executor(
-            PLOTTER, plots.spatial_svg, self.store.spatial(gene), self.store.bf(gene), self.store.samples(), cmap)
+        tissue = self.get_argument('tissue', next(iter(plots.SN_TISSUES)))
+        if cmap not in plots.CMAPS or tissue not in plots.SN_TISSUES:
+            raise HTTPError(400, reason='Unknown colormap or tissue')
+        draw, *args = FIGURES[name](self.store, gene, cmap, tissue)
+        if any(a is None for a in args):  # e.g. a gene missing from bulk RNA-seq
+            raise HTTPError(404)
+        svg = await IOLoop.current().run_in_executor(PLOTTER, draw, *args)
         self.set_header('Content-Type', 'image/svg+xml')
         self.set_header('Cache-Control', 'public, max-age=86400')
         self.write(svg)

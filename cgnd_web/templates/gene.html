@@ -2,38 +2,42 @@
 {% block title %}{{ symbol }} · CGND gene expression{% end %}
 {% block body %}
 <h1>{{ symbol }} <small>{{ gene }}</small></h1>
+<label class="note">Expression colormap
+  <select data-param="cmap">{% for c in cmaps %}<option{{ ' selected' if c == cmap else '' }}>{{ c }}</option>{% end %}</select>
+</label>
+{% set fig = lambda name: f'/gene/{url_escape(gene)}/{name}.svg?v={version}' %}
 
 <section>
   <h2>Spatial expression</h2>
   <p class="note">Counts: mean log2(CPM + 1) per region. log2FC: Splotch fold change;
     * marks a Bayes factor above {{ bf_sig }}. Grey: no data.</p>
-  <label class="note">Counts colormap
-    <select id="cmap">{% for c in cmaps %}<option{{ ' selected' if c == cmap else '' }}>{{ c }}</option>{% end %}</select>
-  </label>
-  <img id="spatial" class="figure" data-src="/gene/{{ url_escape(gene) }}/spatial.svg" alt="Spatial expression of {{ symbol }}">
+  <img class="figure" data-src="{{ fig('spatial') }}" data-uses="cmap" alt="Spatial expression of {{ symbol }}">
 </section>
 
-{% for title, label, tissues, rows in tables %}
 <section>
-  <h2>{{ title }}</h2>
-  {% if rows %}
-  <table class="de">
-    <tr><th>{{ label }}</th>{% for t in tissues %}<th>{{ t.replace('_', ' ') }}</th>{% end %}</tr>
-    {% for grp, cells in rows.items() %}
-    <tr><th>{{ grp }}</th>
-      {% for t in tissues %}{% set r = cells.get(t) %}
-      {% if r %}<td style="background:{{ fc_color(r.l2fc) }}" class="{{ 'sig' if r.padj < 0.05 else '' }}"
-        title="base mean {{ '%.3g' % r.base_mean }}, p {{ '%.2g' % r.pvalue }}, padj {{ '%.2g' % r.padj }}">{{ '%.2f' % r.l2fc }}</td>
-      {% else %}<td></td>{% end %}
-      {% end %}
-    </tr>
-    {% end %}
-  </table>
+  <h2>Bulk RNA-seq</h2>
+  {% if bulk %}
+  <p class="note">PCA: every sample, coloured by tissue (grey: other sources) and by log2(CPM + 1); stripes: CPM, one dot per sample. Control: non-neurological controls;
+    OND: other neurological disorders. Bars are medians. Beside each stripe: samples (n) and DESeq log2 fold change
+    and padj against controls; bold is padj &lt; 0.05.</p>
+  <img class="figure" data-src="{{ fig('pca') }}" data-uses="cmap" alt="PCA of bulk samples coloured by {{ symbol }}">
+  <img class="figure" src="{{ fig('bulk') }}" alt="{{ symbol }} expression per bulk sample with DESeq results">
   {% else %}
-  <p class="note">No results for this gene.</p>
+  <p class="note">Not measured in bulk RNA-seq.</p>
   {% end %}
 </section>
+
+<section>
+  <h2>snRNA-seq</h2>
+  <p class="note">Pseudobulk CPM, one dot per subject and tissue; cell types sum their subtypes. Bars are medians.
+    Beside each stripe: samples (n) and DESeq log2 fold change and padj for ALS against controls; bold is padj &lt; 0.05.</p>
+  <label class="note">Tissue
+    <select data-param="tissue">{% for t, name in sn_tissues.items() %}<option value="{{ t }}">{{ name }}</option>{% end %}</select>
+  </label>
+  <h3>Cell types</h3>
+  <img class="figure" data-src="{{ fig('sn_coarse') }}" data-uses="tissue" alt="{{ symbol }} per cell type">
+  <h3>Cell subtypes</h3>
+  <img class="figure" data-src="{{ fig('sn_fine') }}" data-uses="tissue" alt="{{ symbol }} per cell subtype">
+</section>
 {% end %}
-<p class="note">Cells show log2 fold change; bold is padj &lt; 0.05. Hover a cell for p-values.</p>
-{% end %}
-{% block scripts %}<script src="{{ static_url('js/spatial.js') }}"></script>{% end %}
+{% block scripts %}<script src="{{ static_url('js/figures.js') }}"></script>{% end %}
