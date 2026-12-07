@@ -27,8 +27,6 @@ SCORES = {'spatial': ('modules/AGGREGATE_MODULE_SCORES.h5ad', 'AAR', SPATIAL),
 SCORE_TISSUES = {'Motor_Cortex': 'Cortex_Motor'}
 MIN_N = 3  # subjects in each group for a t-test
 GENERIC_TERMS = 'modules/filter_ontologies.py'  # FILTER_ONTOLOGIES: broad GO terms left out of enrichment
-# Left out of module profiles: not drawn, and their low counts would dominate every gene's z-score
-MODULE_SKIP = ['Pia', 'Meninges']
 # Bulk Sample Source -> DESeq tissue; other sources only appear in the PCA
 BULK_TISSUES = {
     'Cerebellum': 'Cerebellum',
@@ -54,7 +52,6 @@ CREATE INDEX spatial_gene ON spatial(gene);
 CREATE INDEX bf_gene ON bf(gene);
 CREATE INDEX de_gene ON de(gene, dataset);
 CREATE INDEX modules_gene ON modules(gene);
-CREATE INDEX module_spatial_module ON module_spatial(cls, module);
 CREATE INDEX enrichment_module ON enrichment(cls, module, source, p_value);
 CREATE INDEX module_stats_module ON module_stats(dataset, cls, module);
 """ + ''.join(f'CREATE UNIQUE INDEX {m}_genes_gene ON {m}_genes(gene);\n' for m in MATRICES)
@@ -143,16 +140,9 @@ def load_de(path, group):
     return de, d[['Gene', 'common_name']].set_axis(['gene', 'symbol'], axis=1)
 
 
-def modules(path, spatial):
-    """Module membership (gene, cls, module), and each module's spatial profile: the mean over its genes of
-    their control expression z-scored across the regions of each tissue."""
-    m = pd.read_csv(path, sep='\t').set_axis(['gene', 'cls', 'module'], axis=1)
-    c = spatial[(spatial.diagnosis == 'Control') & ~spatial.region.isin(MODULE_SKIP)]
-    wide = c.set_index(['gene', 'tissue', 'region']).value.unstack(['tissue', 'region'])
-    # regions x genes per tissue; a gene flat across a tissue gets NaN there, which the mean skips
-    z = wide.T.groupby(level='tissue').transform(lambda x: (x - x.mean()) / x.std()).T
-    profiles = z.reindex(m.gene).groupby([m.cls.to_numpy(), m.module.to_numpy()]).mean().rename_axis(['cls', 'module'])
-    return m, profiles.stack(['tissue', 'region'], future_stack=True).dropna().rename('value').reset_index()
+def modules(path):
+    """Module membership: (gene, cls, module)."""
+    return pd.read_csv(path, sep='\t').set_axis(['gene', 'cls', 'module'], axis=1)
 
 
 def module_scores(path, unit, metadata):
@@ -212,7 +202,7 @@ def build(raw, db, block=256):
     spatial, genes, samples = spatial_means(raw / SPATIAL, block)
     names = [genes]
     print(f'spatial: {len(spatial):,} region means')
-    module_genes, module_spatial = modules(raw / MODULES, spatial)
+    module_genes = modules(raw / MODULES)
     print(f'modules: {module_genes.groupby("cls").module.nunique().to_dict()}')
     terms = enrichment(raw / ONTOLOGY, generic_terms(raw / GENERIC_TERMS))
     print(f'enrichment: {len(terms):,} terms')
@@ -260,7 +250,7 @@ def build(raw, db, block=256):
     tmp.unlink(missing_ok=True)
     con = sqlite3.connect(tmp)
     for table, df in [('genes', genes), ('spatial', spatial), ('samples', samples), ('bf', bf), ('de', pd.concat(de)),
-                      ('bulk_pca', bulk_pca), ('modules', module_genes), ('module_spatial', module_spatial),
+                      ('bulk_pca', bulk_pca), ('modules', module_genes),
                       ('enrichment', terms), ('module_stats', scores), *tables]:
         df.to_sql(table, con, index=False)
     con.executescript(INDEXES)

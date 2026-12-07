@@ -11,7 +11,7 @@ class ModulesHandler(BaseHandler):
 
     def get(self):
         sizes = self.store.module_sizes
-        self.render('modules.html', sets=[(cls, label, sizes[cls]) for cls, (label, *_) in plots.MODULE_CLASSES.items()],
+        self.render('modules.html', sets=[(cls, label, sizes[cls]) for cls, label in plots.MODULE_CLASSES.items()],
                     genes=self.store.modules.groupby('cls').gene.nunique(), cmaps=plots.CMAPS, cmap=plots.CMAP,
                     padj=plots.PADJ, min_n=build.MIN_N, sources=plots.ENRICHMENT_SOURCES,
                     not_in_all=[plots.ENRICHMENT_SOURCES[s] for s in plots.NOT_IN_ALL],
@@ -35,7 +35,7 @@ class ModuleHandler(BaseHandler):
         return modules[self.option('module', modules, next(iter(modules)))]
 
     def title(self, cls, module):
-        return f'{plots.MODULE_CLASSES[cls][0]} module {module} ({self.store.module_sizes[cls, module]} genes)'
+        return f'{plots.MODULE_CLASSES[cls]} module {module} ({self.store.module_sizes[cls, module]} genes)'
 
 
 class ModuleScoresHandler(ModuleHandler):

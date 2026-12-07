@@ -58,9 +58,9 @@ def test_gene_page(fetch):
     assert r.code == 200 and b'STMN2' in r.body and b'data-param="tissue"' in r.body
     assert b'spatial.svg?v=' in r.body  # versioned so browsers refetch after updates
     assert fetch('/gene/stmn2').headers['Location'] == '/search?q=stmn2'
-    assert b'Spatial Gene Modules' in r.body and b'module_spatial.svg' in r.body
+    assert b'Spatial Gene Modules' in r.body and b'module_overlap.svg' in r.body and b'in no module' not in r.body
     r = fetch('/gene/ENSG04')
-    assert b'in no module' in r.body and b'module_spatial.svg' not in r.body
+    assert b'in no module' in r.body and b'module_overlap.svg' in r.body
 
 
 def test_spatial_svg(fetch):
@@ -69,7 +69,7 @@ def test_spatial_svg(fetch):
     assert fetch('/gene/ENSG01/spatial.svg?cmap=magma').code == 200
     assert fetch('/gene/ENSG01/spatial.svg?cmap=bogus').code == 400
     for name in ['pca.svg', 'bulk.svg', 'sn_coarse.svg', 'sn_fine.svg?tissue=Spinal_Cord', 'sn_fine.svg?tissue=Hippocampus',
-                 'module_overlap.svg', 'module_spatial.svg']:
+                 'module_overlap.svg']:
         assert b'<svg' in fetch(f'/gene/ENSG01/{name}').body, name
     assert fetch('/gene/ENSG01/sn_fine.svg?tissue=bogus').code == 400
     assert b'<svg' in fetch('/gene/ENSG04/module_overlap.svg').body  # in no module: nothing outlined

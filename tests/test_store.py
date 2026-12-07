@@ -87,3 +87,16 @@ def test_module_stats_per_dataset(store):
     sn = store.module_stats('sn', 'Barretto_LSC_Spatial_Module', 1)
     assert sn[['unit', 'diagnosis']].values.tolist() == [['Astrocyte', 'ALS'], ['Astrocyte', 'Control']]
     assert store.module_stats('spatial', 'Barretto_LSC_Spatial_Module', 0).empty  # NaN layer column dropped
+
+
+def test_runs_of_labels():
+    assert plots.runs(['A', 'A', 'B', 'A']) == [('A', 0, 1), ('B', 2, 2), ('A', 3, 3)]
+    assert plots.runs([]) == []
+
+
+def test_cell_subtypes_are_keyed_by_cell_type(store):
+    # matplotlib writes each text's string as an SVG comment; AST1 and AST2 are both astrocytes
+    fine = plots.sn_svg(store.expression('sn_fine', 'ENSG01'), store.de('ENSG01', 'sn_fine'), 'Spinal_Cord')
+    assert fine.count(b'<!-- Astrocyte -->') == 1 and b'<!-- AST1 -->' in fine
+    coarse = plots.sn_svg(store.expression('sn_coarse', 'ENSG01'), store.de('ENSG01', 'sn_coarse'), 'Spinal_Cord')
+    assert coarse.count(b'<!-- Astrocyte -->') == 1  # the row label only: no key without subtypes

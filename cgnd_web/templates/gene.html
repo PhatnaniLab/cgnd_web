@@ -37,7 +37,8 @@
 <section>
   <h2>snRNA-seq</h2>
   <p class="note">Pseudobulk CPM, one dot per subject and tissue; cell types sum their subtypes. Bars are medians.
-    Beside each stripe: samples (n) and DESeq log2 fold change and padj for ALS against controls; bold is padj &lt; {{ de_padj }}.</p>
+    Beside each stripe: samples (n) and DESeq log2 fold change and padj for ALS against controls; bold is padj &lt; {{ de_padj }}.
+    Cell subtypes are grouped by cell type, named on the left and shaded in turn.</p>
   <label class="note">Tissue
     <select data-param="tissue">{% for t, name in sn_tissues.items() %}<option value="{{ t }}">{{ name }}</option>{% end %}</select>
   </label>
@@ -59,11 +60,7 @@
     <tr><td>{{ label }}</td><td>{{ module if module is not None else '–' }}</td><td>{{ size or '' }}</td></tr>
     {% end %}
   </table>
-  {% if in_modules %}
-  <p class="note">Each module on its tissue: mean over its genes of their control expression, z-scored across the
-    tissue's regions (frontal: averaged over BA44, BA46 and BA9).</p>
-  <img class="figure" loading="lazy" src="{{ fig('module_spatial') }}" alt="Spatial profiles of the modules holding {{ symbol }}">
-  {% else %}
+  {% if not in_modules %}
   <p class="note">{{ symbol }} is in no module.</p>
   {% end %}
 </section>

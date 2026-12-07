@@ -65,11 +65,6 @@ class Store:
         """{module class: module} for every class that put this gene in a module."""
         return dict(self.con.execute('SELECT cls, module FROM modules WHERE gene = ?', (gene,)).fetchall())
 
-    def module_spatial(self, gene):
-        """Spatial profiles (cls, module, tissue, region, value) of the modules holding this gene."""
-        return self._df('SELECT s.cls, s.module, s.tissue, s.region, s.value FROM modules m '
-                        'JOIN module_spatial s USING (cls, module) WHERE m.gene = ?', gene)
-
     def module_stats(self, dataset, cls, module):
         """The module's score statistics in one dataset ('spatial' or 'sn') per tissue, unit (region or cell type)
         and diagnosis: subjects, mean, and against controls log2FC, Welch p and BH padj."""

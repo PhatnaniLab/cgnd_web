@@ -1,7 +1,8 @@
 """Every figure, as SVG bytes. Gene page: spatial anatomy (pha_plots), bulk PCA, per-sample stripe plots with DESeq,
-and the gene's spatial modules. Modules page: overlap between two module sets, and a module's spatial and snRNA-seq
+and the overlap of the module sets with the gene's modules outlined. Modules page: overlap between two module sets, and a module's spatial and snRNA-seq
 scores and enriched terms. Figure options (colormaps, tissues, panels hidden for too few samples) live here too."""
 import io
+import textwrap
 
 import matplotlib
 
@@ -29,6 +30,7 @@ STAR = {'size': 12, 'path_effects': [withStroke(linewidth=2, foreground='white')
 
 COLORS = {'Control': '#c0c0c0', 'OND': '#add8e6', 'ALS': '#fed976', 'ALSci': '#e2191c'}
 TABLE_X = [0.2, 0.6, 0.95]  # right edges of the n, log2FC and padj columns beside the stripes
+SECTION_SHADE = '#f0f0f0'  # every other cell type's band on the cell subtype figure
 # Bulk RNA-seq: DESeq tissues and the groups compared within them (both against controls)
 BULK_TISSUES = ['Cerebellum', 'Frontal Cortex', 'Motor Cortex', 'Spinal Cord']
 BULK_GROUPS = ['Control', 'OND', 'ALS']
@@ -57,15 +59,11 @@ COLUMNS = [('Control', 'Control', 'mean'), ('ALS', 'ALS', 'mean'), ('ALS log2FC'
 HIDDEN = {('Cortex_Frontal_BA9', 'ALS'), ('Cortex_Frontal_BA9', 'ALSci'),
           ('Cortex_Motor', 'ALSci'), ('Spinal_Cord', 'ALSci')}
 
-# Spatial module classes, each an independent clustering of one tissue's spots:
-# class -> (label, tissues its profile averages, drawing, regions). LSC: lumbar spinal cord, MTC: motor cortex,
-# FTC: frontal cortex, whose profiles average the three frontal areas.
-FRONTAL_AREAS = ['Cortex_Frontal_BA44', 'Cortex_Frontal_BA46', 'Cortex_Frontal_BA9']
+# Spatial module classes (sets), each an independent clustering of one tissue's spots -> label.
+# LSC: lumbar spinal cord, MTC: motor cortex, FTC: frontal cortex.
 MODULE_CLASSES = {
-    'Barretto_LSC_Spatial_Module': ('Barretto LSC', ['Spinal_Cord'], pha_plots.draw_spinal_cord, SPINAL),
-    'Barretto_MTC_Spatial_Module': ('Barretto MTC', ['Cortex_Motor'], pha_plots.draw_motor_cortex, MOTOR),
-    'Petrescu_FTC_Spatial_Module': ('Petrescu FTC', FRONTAL_AREAS, pha_plots.draw_frontal_cortex, FRONTAL),
-    'Sloan_FTC_Spatial_Module': ('Sloan FTC', FRONTAL_AREAS, pha_plots.draw_frontal_cortex, FRONTAL),
+    'Barretto_LSC_Spatial_Module': 'Barretto LSC', 'Barretto_MTC_Spatial_Module': 'Barretto MTC',
+    'Petrescu_FTC_Spatial_Module': 'Petrescu FTC', 'Sloan_FTC_Spatial_Module': 'Sloan FTC',
 }
 # Module score figures: spatial rows as in TISSUES (hippocampus is scored, but pha_plots has no drawing of it);
 # snRNA-seq tissues as SN_TISSUES less hippocampus (user choice, for now)
@@ -182,21 +180,37 @@ def sn_svg(sn, de, tissue):
     rows = list(d.sort_values(['cell_type', 'cell']).cell.unique())  # subtypes grouped by cell type
     groups = [g for g in SN_GROUPS if shown(tissue, g) and (d.grp == g).any()]
     stats = {(r.grp, 'ALS'): r for r in de[de.tissue == tissue].itertuples()}
+    cell_type = d.drop_duplicates('cell').set_index('cell').cell_type
+    sections = runs([cell_type[r] for r in rows]) if (d.cell != d.cell_type).any() else None  # subtypes only
     # few samples: bigger, opaque, outlined dots so the pale group colours stay visible
-    return stripes_svg(d, 'cell', rows, groups, stats, dots={'s': 16, 'alpha': 1, 'edgecolors': 'grey', 'linewidths': 0.4})
+    return stripes_svg(d, 'cell', rows, groups, stats, sections,
+                       dots={'s': 16, 'alpha': 1, 'edgecolors': 'grey', 'linewidths': 0.4})
 
 
-def stripes_svg(d, by, rows, groups, stats, dots=None):
+def runs(labels):
+    """(label, first index, last index) of each run of equal labels."""
+    out = []
+    for i, label in enumerate(labels):
+        if out and out[-1][0] == label:
+            out[-1][2] = i
+        else:
+            out.append([label, i, i])
+    return [tuple(r) for r in out]
+
+
+def stripes_svg(d, by, rows, groups, stats, sections=None, dots=None):
     """Each sample's CPM as jittered dots: a band per row (d[by]) with a stripe per group and its median,
     and beside each stripe its n and DESeq log2FC / padj (bold: padj < DE_PADJ).
 
-    d has 'value' = log2(CPM + 1) and 'grp'; stats maps (row, group) to a DESeq row.
+    d has 'value' = log2(CPM + 1) and 'grp'; stats maps (row, group) to a DESeq row; sections, if given, are
+    (name, first row, last row) of the rows' groups (cell types), named beside the row labels and shaded in turn.
     """
     cpm = 2 ** d.value - 1
     rng = np.random.default_rng(0)  # same jitter on every draw
     height = 0.8 / max(len(groups), 1)  # an empty tissue still draws (empty) axes
-    fig = Figure(figsize=(8, 1.5 + 0.25 * len(rows) * len(groups)), layout='constrained')
-    ax, table = fig.subplots(1, 2, sharey=True, width_ratios=[3, 1])
+    widths = [0.45, 3, 1] if sections else [3, 1]
+    fig = Figure(figsize=(8 + 1.2 * bool(sections), 1.5 + 0.25 * len(rows) * len(groups)), layout='constrained')
+    *key, ax, table = fig.subplots(1, len(widths), sharey=True, width_ratios=widths)
     for i, row in enumerate(rows):
         for j, grp in enumerate(groups):
             v = cpm[(d[by] == row) & (d.grp == grp)].to_numpy()
@@ -214,7 +228,9 @@ def stripes_svg(d, by, rows, groups, stats, dots=None):
         table.text(x, -0.65, head, ha='right', va='center', fontsize=8, weight='bold')
     ax.set(yticks=range(len(rows)), yticklabels=rows, xlabel='CPM', xlim=(0, None),
            ylim=(len(rows) - 0.5, -0.8))  # inverted: first row, and first group in each, on top
-    ax.tick_params(axis='y', length=0)
+    ax.tick_params(axis='y', length=0, labelleft=True)  # sharey shows labels on the first axes only: the key
+    if sections:
+        section_key(key[0], [ax, table], sections)
     ax.spines[['top', 'right']].set_visible(False)
     table.set_xlim(0, 1)
     table.axis('off')
@@ -224,6 +240,22 @@ def stripes_svg(d, by, rows, groups, stats, dots=None):
             h.set_sizes([40])
             h.set_alpha(1)
     return svg(fig)
+
+
+def section_key(key, axes, sections):
+    """Each section's name, bracketing its rows, in the key axes; every other section shaded across axes and a
+    line between sections."""
+    for k, (name, first, last) in enumerate(sections):
+        for ax in axes:
+            if k % 2 == 0:
+                ax.axhspan(first - 0.5, last + 0.5, color=SECTION_SHADE, lw=0, zorder=0)
+            if k:
+                ax.axhline(first - 0.5, color='lightgrey', lw=0.8, zorder=0)
+        key.plot([1, 1], [first - 0.4, last + 0.4], color='grey', lw=1.2, solid_capstyle='butt')
+        key.text(0.9, (first + last) / 2, textwrap.fill(name, 16), ha='right', va='center', fontsize=8,
+                 weight='bold', linespacing=1)
+    key.set_xlim(0, 1)
+    key.axis('off')
 
 
 def jaccard(modules):
@@ -260,10 +292,10 @@ def module_overlap_svg(modules, mine):
             ax.set(xticks=[], yticks=[])
             if k == 0:
                 ax.set_yticks(range(len(order[rc])), order[rc], fontsize=6)
-                ax.set_ylabel(MODULE_CLASSES[rc][0])
+                ax.set_ylabel(MODULE_CLASSES[rc])
             if i == len(rows) - 1:
                 ax.set_xticks(range(len(order[cc])), order[cc], fontsize=6, rotation=90)
-                ax.set_xlabel(MODULE_CLASSES[cc][0])
+                ax.set_xlabel(MODULE_CLASSES[cc])
             ax.tick_params(length=0)
             for labels, c in [(ax.get_yticklabels(), rc), (ax.get_xticklabels(), cc)]:
                 for label in labels:
@@ -310,36 +342,9 @@ def module_pair_svg(modules, rows, cols):
                     color='white' if norm(v) > 0.6 else 'black')
     ax.set_yticks(range(len(j)), [f'{m} ({sizes[rows, m]})' for m in j.index], fontsize=7)
     ax.set_xticks(range(j.shape[1]), [f'{m} ({sizes[cols, m]})' for m in j.columns], fontsize=7, rotation=90)
-    ax.set(ylabel=f'{MODULE_CLASSES[rows][0]} module (genes)', xlabel=f'{MODULE_CLASSES[cols][0]} module (genes)')
+    ax.set(ylabel=f'{MODULE_CLASSES[rows]} module (genes)', xlabel=f'{MODULE_CLASSES[cols]} module (genes)')
     ax.tick_params(length=0)
     fig.colorbar(image, ax=ax, shrink=0.5, label='Jaccard index', ticks=[0, 0.05, 0.2, 0.5, 1])
-    return svg(fig)
-
-
-def module_spatial_svg(profiles, mine, sizes):
-    """The gene's module in each class, drawn on that class's tissue as the mean over the module's genes of
-    their z-scored control expression (from profiles: cls, module, tissue, region, value).
-
-    mine: {cls: module} of this gene; sizes: genes per (cls, module).
-    """
-    values = {}
-    for cls, (_, tissues, _, regions) in MODULE_CLASSES.items():
-        p = profiles[(profiles.cls == cls) & profiles.tissue.isin(tissues)].groupby('region').value.mean()
-        values[cls] = [p.get(r, np.nan) for r in regions]
-    lim = np.nanmax([0.5, *(abs(v) for vs in values.values() for v in vs)])
-    norm = Normalize(-lim, lim)
-
-    fig = Figure(figsize=(2.2 * len(MODULE_CLASSES) + 1, 2.6), layout='constrained')
-    axes = fig.subplots(1, len(MODULE_CLASSES), squeeze=False)[0]
-    for ax, (cls, (label, _, draw, regions)) in zip(axes, MODULE_CLASSES.items()):
-        anatomy_axes(ax)
-        if cls not in mine:
-            ax.set_title(f'{label}\nnot in a module', fontsize=9)
-            continue
-        v = values[cls]
-        draw(ax, dict(zip(regions, v)) if draw is pha_plots.draw_spinal_cord else v, FC_CMAP, norm.vmin, norm.vmax)
-        ax.set_title(f'{label}\nmodule {mine[cls]} ({sizes[cls, mine[cls]]} genes)', fontsize=9)
-    fig.colorbar(ScalarMappable(norm, FC_CMAP), ax=axes, shrink=0.7, label='mean z-score')
     return svg(fig)
 
 

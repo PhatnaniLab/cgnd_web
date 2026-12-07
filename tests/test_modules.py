@@ -5,21 +5,6 @@ import pytest
 from cgnd_web import build, plots
 
 
-def test_module_profiles_average_gene_z_scores(tmp_path):
-    spatial = pd.DataFrame({
-        'gene': ['g1', 'g1', 'g1', 'g2', 'g2', 'g1'], 'tissue': 'Spinal_Cord',
-        'region': ['Vent_Horn', 'Dors_Horn', 'Pia', 'Vent_Horn', 'Dors_Horn', 'Vent_Horn'],
-        'diagnosis': ['Control'] * 5 + ['ALS'], 'value': [3., 1., 100., 5., 5., 50.]})
-    path = tmp_path / 'modules.tsv'
-    pd.DataFrame({'id': ['g1', 'g2'], 'Module_Class': 'C', 'Module': [0, 1]}).to_csv(path, sep='\t', index=False)
-    genes, profiles = build.modules(path, spatial)
-    assert genes.columns.tolist() == ['gene', 'cls', 'module']
-    p = profiles.set_index(['module', 'region']).value
-    # controls only; Pia skipped; z over 2 regions is +-1/sqrt(2); g2 is flat, so module 1 has no profile
-    assert p[0, 'Vent_Horn'] == pytest.approx(2 ** -0.5) and p[0, 'Dors_Horn'] == pytest.approx(-2 ** -0.5)
-    assert set(profiles.region) == {'Vent_Horn', 'Dors_Horn'} and set(profiles.module) == {0}
-
-
 def test_jaccard_between_modules():
     modules = pd.DataFrame({'gene': ['a', 'b', 'c', 'a', 'b', 'c'], 'cls': ['X'] * 3 + ['Y'] * 3,
                             'module': [1, 1, 2, 1, 2, 2]})
