@@ -73,3 +73,8 @@ class NotFoundHandler(BaseHandler):
 
     def prepare(self):
         raise HTTPError(404)
+
+
+class StaticHandler(tornado.web.StaticFileHandler):
+    """CSS and scripts, with the same security headers as pages."""
+    set_default_headers = BaseHandler.set_default_headers

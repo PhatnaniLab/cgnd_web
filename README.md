@@ -24,6 +24,10 @@ changes with the database and `plots.py`.
 ## Run
 
     python -m cgnd_web [--port 8888] [--address 127.0.0.1] [--db data/cgnd.sqlite]
+                       [--certfile fullchain.pem --keyfile privkey.pem]
+
+Relative paths are taken from the directory the server starts in. The `.npy` matrices must sit beside the database
+and share its name (`data/cgnd.bulk.npy`, ...).
 
 `--debug` reloads code and templates on change. Use it for development only.
 
@@ -36,8 +40,14 @@ styles, and only images from this site load. Put any images in `cgnd_web/static/
 
 ## Deploying publicly
 
-- Run behind a reverse proxy (e.g. nginx) that terminates TLS and sends `Strict-Transport-Security`. Bind the
-  server to `--address 127.0.0.1` so that only the proxy can reach it.
+- HTTPS, either way:
+  - directly: `--certfile` (PEM certificate chain, e.g. Let's Encrypt `fullchain.pem`) and `--keyfile` (its
+    private key, unless it is in the certificate file). The server accepts TLS 1.2 and 1.3 only. The certificate
+    is read at startup, so restart after each renewal (e.g. a certbot deploy hook). Port 443 needs root or
+    `CAP_NET_BIND_SERVICE`. Nothing answers plain HTTP. The server sends no `Strict-Transport-Security` header,
+    because the domain is on the browsers' HSTS preload list; add one if it is ever served from another domain.
+  - or behind a reverse proxy (e.g. nginx) that terminates TLS, with the server bound to `--address 127.0.0.1`
+    so only the proxy can reach it.
 - Never use `--debug` in production.
 - Figures are drawn one at a time (matplotlib is not thread safe), at roughly 0.1-1.5 s each. Once 50 are queued,
   the server answers 503 rather than falling further behind. Rate limiting per client at the proxy is still

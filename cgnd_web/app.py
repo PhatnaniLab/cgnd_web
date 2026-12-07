@@ -2,11 +2,12 @@ import argparse
 import asyncio
 import hashlib
 import logging
+import ssl
 from pathlib import Path
 
 import tornado.web
 
-from .handlers import NotFoundHandler
+from .handlers import NotFoundHandler, StaticHandler
 from .handlers.gene import FIGURES, FigureHandler, GeneHandler
 from .handlers.home import HomeHandler
 from .handlers.modules import EnrichmentHandler, ModuleScoresHandler, ModulesHandler, OverlapHandler
@@ -34,17 +35,33 @@ def make_app(db, debug=False):
         (r'/modules/overlap\.svg', OverlapHandler),
         (r'/modules/enrichment\.(svg|json)', EnrichmentHandler),
         (r'/modules/(spatial|sn)\.svg', ModuleScoresHandler),
-    ], template_path=HERE / 'templates', static_path=HERE / 'static', store=Store(db),
+    ], template_path=HERE / 'templates', static_path=HERE / 'static',
+        static_handler_class=StaticHandler, store=Store(db),
         figure_version=figure_version(db), default_handler_class=NotFoundHandler,
         compress_response=True, debug=debug)
 
 
-async def serve(port, address, db, debug):
+def tls_context(certfile, keyfile=None):
+    """Server TLS from a PEM certificate chain (e.g. Let's Encrypt fullchain.pem) and its private key, which may
+    be in the certificate file instead. Python's defaults: TLS 1.2 or later and its secure cipher list."""
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    context.load_cert_chain(certfile, keyfile)
+    return context
+
+
+async def serve(port, address, db, certfile, keyfile, debug):
     if not Path(db).exists():
         raise SystemExit(f'{db} not found: build it with python -m cgnd_web.build')
+    if keyfile and not certfile:
+        raise SystemExit('--keyfile needs --certfile')
+    try:
+        tls = certfile and tls_context(certfile, keyfile)
+    except (OSError, ssl.SSLError) as e:  # missing, unreadable, or a key that does not match the certificate
+        raise SystemExit(f'Cannot load the TLS certificate: {e}')
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')  # access log too
-    make_app(db, debug).listen(port, address, max_body_size=64 * 1024)  # no page takes a request body
-    logging.info(f'Serving on http://{address or "localhost"}:{port}')
+    # no page takes a request body
+    make_app(db, debug).listen(port, address, ssl_options=tls or None, max_body_size=64 * 1024)
+    logging.info(f'Serving on {"https" if tls else "http"}://{address or "localhost"}:{port}')
     await asyncio.Event().wait()
 
 
@@ -53,5 +70,7 @@ def main():
     p.add_argument('--port', type=int, default=8888)
     p.add_argument('--address', default='', help='interface to listen on (default: all); 127.0.0.1 behind a proxy')
     p.add_argument('--db', default='data/cgnd.sqlite')
+    p.add_argument('--certfile', help='serve HTTPS with this PEM certificate chain (e.g. fullchain.pem)')
+    p.add_argument('--keyfile', help="the certificate's private key (e.g. privkey.pem), unless it is in --certfile")
     p.add_argument('--debug', action='store_true', help='autoreload and no template caching; never in production')
     asyncio.run(serve(**vars(p.parse_args())))
