@@ -1,5 +1,6 @@
-"""Gene figures: spatial anatomy (pha_plots), bulk PCA, per-sample stripe plots, and spatial gene modules;
-module set figures: overlap between two sets and a module's enriched terms."""
+"""Every figure, as SVG bytes. Gene page: spatial anatomy (pha_plots), bulk PCA, per-sample stripe plots with DESeq,
+and the gene's spatial modules. Modules page: overlap between two module sets, and a module's spatial and snRNA-seq
+scores and enriched terms. Figure options (colormaps, tissues, panels hidden for too few samples) live here too."""
 import io
 
 import matplotlib
@@ -23,6 +24,7 @@ CMAPS = ['viridis', 'plasma', 'inferno', 'magma', 'cividis', 'Greys', 'Purples',
          'PuBuGn', 'BuGn', 'YlGn', 'hot', 'afmhot', 'copper', 'bone', 'pink']
 FC_CMAP, FC_NORM = 'RdBu_r', Normalize(-1, 1)
 BF_SIG = 3  # regions with a Bayes factor above this are starred
+DE_PADJ = 0.05  # DESeq results bold below this
 STAR = {'size': 12, 'path_effects': [withStroke(linewidth=2, foreground='white')]}  # visible on any fill
 
 COLORS = {'Control': '#c0c0c0', 'OND': '#add8e6', 'ALS': '#fed976', 'ALSci': '#e2191c'}
@@ -186,7 +188,7 @@ def sn_svg(sn, de, tissue):
 
 def stripes_svg(d, by, rows, groups, stats, dots=None):
     """Each sample's CPM as jittered dots: a band per row (d[by]) with a stripe per group and its median,
-    and beside each stripe its n and DESeq log2FC / padj (bold: padj < 0.05).
+    and beside each stripe its n and DESeq log2FC / padj (bold: padj < DE_PADJ).
 
     d has 'value' = log2(CPM + 1) and 'grp'; stats maps (row, group) to a DESeq row.
     """
@@ -205,7 +207,7 @@ def stripes_svg(d, by, rows, groups, stats, dots=None):
                 ax.vlines(np.median(v), y - 0.4 * height, y + 0.4 * height, color='black', lw=1.5)
             r = stats.get((row, grp))
             cells = [len(v), f'{r.l2fc:.2f}' if r else '', f'{r.padj:.2g}' if r else '']
-            sig = r and r.padj < 0.05
+            sig = r and r.padj < DE_PADJ
             for k, (x, cell) in enumerate(zip(TABLE_X, cells)):
                 table.text(x, y, cell, ha='right', va='center', fontsize=8, weight='bold' if k and sig else 'normal')
     for x, head in zip(TABLE_X, ['n', 'log2FC', 'padj']):
@@ -278,6 +280,39 @@ def module_overlap_svg(modules, mine):
                  orientation='horizontal', label='Jaccard index', ticks=[0, 0.05, 0.2, 0.5, 1])
     if mine:
         key.text(0.05, 0.4, 'Outlined: modules\nholding this gene', color=MINE, va='top', transform=key.transAxes)
+    return svg(fig)
+
+
+def pair_jaccard(modules, rows, cols):
+    """Jaccard index between the modules of two classes (rows x cols). Rows are ordered by average-linkage
+    clustering, and each column follows its best matching row, so matching modules fall on the diagonal."""
+    member = pd.crosstab(modules.gene, [modules.cls, modules.module])
+    a, b = member[rows], member[cols]
+    shared = a.T @ b
+    j = shared / (a.sum().to_numpy()[:, None] + b.sum().to_numpy()[None] - shared)
+    rank = leaves_list(linkage(j.to_numpy(), 'average', optimal_ordering=True)) if len(j) > 1 else [0]
+    j = j.iloc[rank]
+    best = np.where(j.max() > 0, j.to_numpy().argmax(0), len(j))  # columns sharing nothing go last
+    return j.iloc[:, np.lexsort((-j.max().to_numpy(), best))]
+
+
+def module_pair_svg(modules, rows, cols):
+    """Heatmap of the Jaccard index between the modules of two classes, values of 0.1 and above written in."""
+    j = pair_jaccard(modules, rows, cols)
+    sizes = modules.groupby(['cls', 'module']).size()
+    norm = PowerNorm(0.5, 0, 1)  # as module_overlap_svg
+    fig = Figure(figsize=(1.7 + 0.2 * j.shape[1], 1.0 + 0.19 * len(j)), layout='constrained')
+    ax = fig.subplots()
+    image = ax.imshow(j, OVERLAP_CMAP, norm, aspect='auto', interpolation='nearest')
+    for (y, x), v in np.ndenumerate(j.to_numpy()):
+        if v >= 0.1:
+            ax.text(x, y, f'{v:.2f}'.removeprefix('0'), ha='center', va='center', fontsize=6,
+                    color='white' if norm(v) > 0.6 else 'black')
+    ax.set_yticks(range(len(j)), [f'{m} ({sizes[rows, m]})' for m in j.index], fontsize=7)
+    ax.set_xticks(range(j.shape[1]), [f'{m} ({sizes[cols, m]})' for m in j.columns], fontsize=7, rotation=90)
+    ax.set(ylabel=f'{MODULE_CLASSES[rows][0]} module (genes)', xlabel=f'{MODULE_CLASSES[cols][0]} module (genes)')
+    ax.tick_params(length=0)
+    fig.colorbar(image, ax=ax, shrink=0.5, label='Jaccard index', ticks=[0, 0.05, 0.2, 0.5, 1])
     return svg(fig)
 
 
@@ -363,39 +398,6 @@ def module_sn_svg(stats, title, cmap=CMAP):
     fig.suptitle(title, fontsize=10)
     fig.colorbar(ScalarMappable(counts, cmap), ax=axes, shrink=0.6, label='mean module score (control)')
     fig.colorbar(ScalarMappable(FC_NORM, FC_CMAP), ax=axes, shrink=0.6, extend='both', label='log2FC vs control')
-    return svg(fig)
-
-
-def pair_jaccard(modules, rows, cols):
-    """Jaccard index between the modules of two classes (rows x cols). Rows are ordered by average-linkage
-    clustering, and each column follows its best matching row, so matching modules fall on the diagonal."""
-    member = pd.crosstab(modules.gene, [modules.cls, modules.module])
-    a, b = member[rows], member[cols]
-    shared = a.T @ b
-    j = shared / (a.sum().to_numpy()[:, None] + b.sum().to_numpy()[None] - shared)
-    rank = leaves_list(linkage(j.to_numpy(), 'average', optimal_ordering=True)) if len(j) > 1 else [0]
-    j = j.iloc[rank]
-    best = np.where(j.max() > 0, j.to_numpy().argmax(0), len(j))  # columns sharing nothing go last
-    return j.iloc[:, np.lexsort((-j.max().to_numpy(), best))]
-
-
-def module_pair_svg(modules, rows, cols):
-    """Heatmap of the Jaccard index between the modules of two classes, values of 0.1 and above written in."""
-    j = pair_jaccard(modules, rows, cols)
-    sizes = modules.groupby(['cls', 'module']).size()
-    norm = PowerNorm(0.5, 0, 1)  # as module_overlap_svg
-    fig = Figure(figsize=(1.7 + 0.2 * j.shape[1], 1.0 + 0.19 * len(j)), layout='constrained')
-    ax = fig.subplots()
-    image = ax.imshow(j, OVERLAP_CMAP, norm, aspect='auto', interpolation='nearest')
-    for (y, x), v in np.ndenumerate(j.to_numpy()):
-        if v >= 0.1:
-            ax.text(x, y, f'{v:.2f}'.removeprefix('0'), ha='center', va='center', fontsize=6,
-                    color='white' if norm(v) > 0.6 else 'black')
-    ax.set_yticks(range(len(j)), [f'{m} ({sizes[rows, m]})' for m in j.index], fontsize=7)
-    ax.set_xticks(range(j.shape[1]), [f'{m} ({sizes[cols, m]})' for m in j.columns], fontsize=7, rotation=90)
-    ax.set(ylabel=f'{MODULE_CLASSES[rows][0]} module (genes)', xlabel=f'{MODULE_CLASSES[cols][0]} module (genes)')
-    ax.tick_params(length=0)
-    fig.colorbar(image, ax=ax, shrink=0.5, label='Jaccard index', ticks=[0, 0.05, 0.2, 0.5, 1])
     return svg(fig)
 
 

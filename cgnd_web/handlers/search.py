@@ -1,19 +1,6 @@
-from pathlib import Path
-
-import mistune
 from tornado.escape import url_escape
 
 from . import BaseHandler
-
-HOME = Path(__file__).parent.parent / 'content/home.md'
-markdown = mistune.create_markdown(escape=False, plugins=['table', 'url'])  # the file is trusted, maintainer-written
-
-
-class HomeHandler(BaseHandler):
-    """The landing page: a Markdown file, read on every request so edits show without a restart."""
-
-    def get(self):
-        self.render('home.html', content=markdown(HOME.read_text()))
 
 
 class GeneSearchHandler(BaseHandler):

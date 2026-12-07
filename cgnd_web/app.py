@@ -1,14 +1,16 @@
 import argparse
 import asyncio
 import hashlib
+import logging
 from pathlib import Path
 
 import tornado.web
 
-from .handlers.gene import FIGURES, FigureHandler, GeneHandler
-from .handlers.modules import EnrichmentHandler, ModuleScoresHandler, ModulesHandler, OverlapHandler
 from .handlers import NotFoundHandler
-from .handlers.search import GeneSearchHandler, HomeHandler, SearchHandler, SuggestHandler
+from .handlers.gene import FIGURES, FigureHandler, GeneHandler
+from .handlers.home import HomeHandler
+from .handlers.modules import EnrichmentHandler, ModuleScoresHandler, ModulesHandler, OverlapHandler
+from .handlers.search import GeneSearchHandler, SearchHandler, SuggestHandler
 from .store import Store
 
 HERE = Path(__file__).parent
@@ -37,17 +39,19 @@ def make_app(db, debug=False):
         compress_response=True, debug=debug)
 
 
-async def serve(port, db, debug):
+async def serve(port, address, db, debug):
     if not Path(db).exists():
         raise SystemExit(f'{db} not found: build it with python -m cgnd_web.build')
-    make_app(db, debug).listen(port)
-    print(f'Serving on http://localhost:{port}')
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')  # access log too
+    make_app(db, debug).listen(port, address, max_body_size=64 * 1024)  # no page takes a request body
+    logging.info(f'Serving on http://{address or "localhost"}:{port}')
     await asyncio.Event().wait()
 
 
 def main():
     p = argparse.ArgumentParser(description='CGND gene expression web server')
     p.add_argument('--port', type=int, default=8888)
+    p.add_argument('--address', default='', help='interface to listen on (default: all); 127.0.0.1 behind a proxy')
     p.add_argument('--db', default='data/cgnd.sqlite')
-    p.add_argument('--debug', action='store_true', help='autoreload and no template caching')
+    p.add_argument('--debug', action='store_true', help='autoreload and no template caching; never in production')
     asyncio.run(serve(**vars(p.parse_args())))

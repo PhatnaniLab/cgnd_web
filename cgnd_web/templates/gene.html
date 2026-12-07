@@ -26,7 +26,7 @@
   {% if bulk %}
   <p class="note">PCA: every sample, coloured by tissue (grey: other sources) and by log2(CPM + 1); stripes: CPM, one dot per sample. Control: non-neurological controls;
     OND: other neurological disorders. Bars are medians. Beside each stripe: samples (n) and DESeq log2 fold change
-    and padj against controls; bold is padj &lt; 0.05.</p>
+    and padj against controls; bold is padj &lt; {{ de_padj }}.</p>
   <img class="figure" loading="lazy" data-src="{{ fig('pca') }}" data-uses="cmap" alt="PCA of bulk samples coloured by {{ symbol }}">
   <img class="figure" loading="lazy" src="{{ fig('bulk') }}" alt="{{ symbol }} expression per bulk sample with DESeq results">
   {% else %}
@@ -37,7 +37,7 @@
 <section>
   <h2>snRNA-seq</h2>
   <p class="note">Pseudobulk CPM, one dot per subject and tissue; cell types sum their subtypes. Bars are medians.
-    Beside each stripe: samples (n) and DESeq log2 fold change and padj for ALS against controls; bold is padj &lt; 0.05.</p>
+    Beside each stripe: samples (n) and DESeq log2 fold change and padj for ALS against controls; bold is padj &lt; {{ de_padj }}.</p>
   <label class="note">Tissue
     <select data-param="tissue">{% for t, name in sn_tissues.items() %}<option value="{{ t }}">{{ name }}</option>{% end %}</select>
   </label>

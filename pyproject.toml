@@ -4,10 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cgnd_web"
-version = "0.1.0"
+version = "1.0.0"
 description = "Web interface for CGND summary data"
 requires-python = ">=3.13"
-dependencies = ["tornado>=6.6", "anndata", "numpy", "pandas", "matplotlib", "scipy", "mistune", "pha-plots"]
+dependencies = [
+    "tornado>=6.6", "anndata", "numpy", "pandas", "matplotlib", "scipy", "mistune",
+    "pha-plots",  # PhatnaniLab/phatnani_transcriptome_plots, not on PyPI
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
 
 [tool.setuptools.packages.find]
 include = ["cgnd_web*"]

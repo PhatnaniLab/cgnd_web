@@ -4,7 +4,7 @@
 {% include "search_form.html" %}
 {% if hits %}
 <h1>Several genes match “{{ q }}”</h1>
-<ul>{% for gene, symbol in hits %}<li><a href="/gene/{{ gene }}">{{ symbol }}</a> <small>{{ gene }}</small></li>{% end %}</ul>
+<ul>{% for gene, symbol in hits %}<li><a href="/gene/{{ url_escape(gene) }}">{{ symbol }}</a> <small>{{ gene }}</small></li>{% end %}</ul>
 {% else %}
 <h1>No gene matches “{{ q }}”</h1>
 {% if suggestions %}

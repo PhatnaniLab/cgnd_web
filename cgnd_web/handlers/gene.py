@@ -28,18 +28,16 @@ class GeneHandler(BaseHandler):
         modules = [(label, mine.get(cls), self.store.module_sizes.get((cls, mine.get(cls))))
                    for cls, (label, *_) in plots.MODULE_CLASSES.items()]
         self.render('gene.html', gene=gene, symbol=symbol, bulk=self.store.expression('bulk', gene) is not None,
-                    bf_sig=plots.BF_SIG, cmaps=plots.CMAPS, cmap=plots.CMAP, sn_tissues=plots.SN_TISSUES,
-                    modules=modules, in_modules=bool(mine), version=self.settings['figure_version'])
+                    bf_sig=plots.BF_SIG, de_padj=plots.DE_PADJ, cmaps=plots.CMAPS, cmap=plots.CMAP,
+                    sn_tissues=plots.SN_TISSUES, modules=modules, in_modules=bool(mine), version=self.settings['figure_version'])
 
 
 class FigureHandler(BaseHandler):
     async def get(self, gene, name):
         if self.store.symbol(gene) is None:
             raise HTTPError(404)
-        cmap = self.get_argument('cmap', plots.CMAP)
-        tissue = self.get_argument('tissue', next(iter(plots.SN_TISSUES)))
-        if cmap not in plots.CMAPS or tissue not in plots.SN_TISSUES:
-            raise HTTPError(400, reason='Unknown colormap or tissue')
+        cmap = self.option('cmap', plots.CMAPS, plots.CMAP)
+        tissue = self.option('tissue', plots.SN_TISSUES, next(iter(plots.SN_TISSUES)))
         draw, *args = FIGURES[name](self.store, gene, cmap, tissue)
         if any(a is None for a in args):  # e.g. a gene missing from bulk RNA-seq
             raise HTTPError(404)

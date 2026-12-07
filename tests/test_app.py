@@ -6,6 +6,7 @@ from tornado.httpclient import AsyncHTTPClient
 from tornado.httpserver import HTTPServer
 from tornado.testing import bind_unused_port
 
+from cgnd_web import handlers
 from cgnd_web.app import make_app
 
 
@@ -82,7 +83,7 @@ def test_modules_page_and_figures(fetch):
     lsc, sloan = 'Barretto_LSC_Spatial_Module', 'Sloan_FTC_Spatial_Module'
     for q in ['overlap.svg', f'overlap.svg?rows={sloan}&cols={lsc}', f'overlap.svg?rows={lsc}&cols={lsc}',
               'enrichment.svg', f'enrichment.svg?module={lsc}:1&source=REAC&max_size=0',
-              f'enrichment.svg?module={lsc}:1&n=10&offset=2', f'enrichment.svg?module={lsc}:1&offset=99',
+              f'enrichment.svg?module={lsc}:1&n=10&offset=2',
               'spatial.svg', f'spatial.svg?module={sloan}:2&cmap=magma', f'sn.svg?module={lsc}:1']:
         r = fetch(f'/modules/{q}')
         assert r.code == 200 and b'<svg' in r.body, q
@@ -91,10 +92,44 @@ def test_modules_page_and_figures(fetch):
     assert (total('max_size=500'), total('source=all'), total('source=TF')) == (3, 4, 1)  # 'all' leaves out TF
     for q in ['overlap.svg?rows=bogus', f'enrichment.svg?module={lsc}:99', f'enrichment.svg?module={lsc}:x',
               'enrichment.svg?source=bogus', 'enrichment.svg?max_size=7', 'enrichment.svg?max_size=-1',
-              'enrichment.svg?n=7', 'enrichment.svg?offset=-1', 'enrichment.json?source=bogus',
+              'enrichment.svg?n=7', 'enrichment.svg?offset=-1', f'enrichment.svg?module={lsc}:1&offset=4', 'enrichment.json?source=bogus',
               'spatial.svg?cmap=bogus', f'spatial.svg?module={lsc}:0', 'sn.svg?cmap=bogus']:
         assert fetch(f'/modules/{q}').code == 400, q
 
 
 def test_suggest_api(fetch):
     assert json.loads(fetch('/api/suggest?q=gf').body) == {'symbols': ['GFAP']}
+
+
+def test_hostile_arguments_get_a_clean_400(fetch):
+    lsc = 'Barretto_LSC_Spatial_Module'
+    for q in ['/modules/enrichment.svg?offset=%C2%B2',  # '²': isdigit() but not int()
+              '/modules/enrichment.svg?offset=99999999999999999999999',  # past SQLite integers
+              f'/modules/enrichment.svg?module={lsc}:99999999999999999999999', f'/modules/spatial.svg?module={lsc}:%C2%B2',
+              '/modules/enrichment.svg?n=%C2%B2', '/modules/enrichment.svg?max_size=1e3',
+              '/search?q=%ff', '/gene/ENSG01/spatial.svg?tissue=%ff']:  # invalid UTF-8
+        r = fetch(q)
+        assert r.code == 400 and b'class="brand"' in r.body, q  # the site's error page, not a crash
+    assert fetch('/modules?q=%ff').code == 200  # an unused malformed argument is ignored
+
+
+def test_query_is_escaped(fetch):
+    r = fetch('/search?q=%3Cscript%3Ealert(1)%3C/script%3E')
+    assert b'<script>alert' not in r.body and b'&lt;script&gt;alert(1)' in r.body
+    assert fetch('/gene/%3Cscript%3E').headers['Location'] == '/search?q=%3Cscript%3E'
+    assert json.loads(fetch('/api/suggest?q=%25').body) == {'symbols': []}  # LIKE wildcards are literal
+
+
+def test_security_headers(fetch):
+    page, figure = fetch('/gene/ENSG01'), fetch('/gene/ENSG01/spatial.svg')
+    assert "script-src" not in page.headers['Content-Security-Policy']  # default-src 'self' covers scripts
+    assert "default-src 'self'" in page.headers['Content-Security-Policy']
+    assert figure.headers['Content-Security-Policy'].startswith("default-src 'none'")
+    for r in [page, figure, fetch('/no/such/page')]:
+        assert r.headers['X-Content-Type-Options'] == 'nosniff' and r.headers['Server'] == 'CGND'
+
+
+def test_busy_plotter_refuses_figures(fetch, monkeypatch):
+    monkeypatch.setattr(handlers, 'MAX_QUEUED', 0)
+    assert fetch('/gene/ENSG01/spatial.svg').code == 503
+    assert fetch('/gene/ENSG01').code == 200  # pages still served
