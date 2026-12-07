@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}CGND gene expression{% end %}</title>
+  <title>{% block title %}CGND{% end %}</title>
   <link rel="stylesheet" href="{{ static_url('css/site.css') }}">
 </head>
 <body>
   <header>
-    <a class="brand" href="/">CGND gene expression</a>
-    <form class="search" action="/search">
-      <input name="q" value="{{ q }}" list="genes" placeholder="Gene symbol or Ensembl ID" autocomplete="off" required>
-      <datalist id="genes"></datalist>
-      <button>Search</button>
-    </form>
+    <a class="brand" href="/">CGND</a>
+    {% set gene_page = request.path.startswith(('/gene', '/search')) %}
+    {% set modules_page = request.path.startswith('/modules') %}
+    <nav>
+      <a href="/gene" class="{{ 'active' if gene_page else '' }}">Gene Expression</a>
+      <a href="/modules" class="{{ 'active' if modules_page else '' }}">Spatial Gene Expression Modules</a>
+    </nav>
   </header>
   <main>{% block body %}{% end %}</main>
-  <script src="{{ static_url('js/search.js') }}"></script>
   {% block scripts %}{% end %}
 </body>
 </html>

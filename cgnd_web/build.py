@@ -3,18 +3,32 @@
     python -m cgnd_web.build [raw_data] [data/cgnd.sqlite]
 """
 import argparse
+import ast
 import sqlite3
 from pathlib import Path
 
 import anndata as ad
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 from .store import MATRICES, matrix_path
 
 SPATIAL = 'expression/PHA_ALL_SPATIAL_BULK.h5ad'
 BULK = 'expression/PHA_RNASEQ_2020A.h5ad'
 SN = 'expression/PHA_ALL_2026_03_16_BULK.h5ad'  # snRNA-seq pseudobulk per subject, tissue and cell subtype
+MODULES = 'modules/ALL_MODULES.tsv'  # each gene's module in each class (an independent spatial clustering)
+ONTOLOGY = 'modules/SPATIAL_MODULE_ONTOLOGY.tsv.gz'  # g:Profiler results per module, significant terms only
+# Module scores, one layer per class, min-max scaled per module: dataset -> (file, column of the scored unit,
+# file whose obs give each Subject ID's diagnosis)
+SCORES = {'spatial': ('modules/AGGREGATE_MODULE_SCORES.h5ad', 'AAR', SPATIAL),
+          'sn': ('modules/AGGREGATE_SNRNA_MODULE_SCORES.h5ad', 'Cell_Type', SN)}
+# Spatial score tissue names -> expression names (the snRNA ones already match)
+SCORE_TISSUES = {'Motor_Cortex': 'Cortex_Motor'}
+MIN_N = 3  # subjects in each group for a t-test
+GENERIC_TERMS = 'modules/filter_ontologies.py'  # FILTER_ONTOLOGIES: broad GO terms left out of enrichment
+# Left out of module profiles: not drawn, and their low counts would dominate every gene's z-score
+MODULE_SKIP = ['Pia', 'Meninges']
 # Bulk Sample Source -> DESeq tissue; other sources only appear in the PCA
 BULK_TISSUES = {
     'Cerebellum': 'Cerebellum',
@@ -39,6 +53,10 @@ CREATE INDEX genes_symbol ON genes(symbol COLLATE NOCASE);
 CREATE INDEX spatial_gene ON spatial(gene);
 CREATE INDEX bf_gene ON bf(gene);
 CREATE INDEX de_gene ON de(gene, dataset);
+CREATE INDEX modules_gene ON modules(gene);
+CREATE INDEX module_spatial_module ON module_spatial(cls, module);
+CREATE INDEX enrichment_module ON enrichment(cls, module, source, p_value);
+CREATE INDEX module_stats_module ON module_stats(dataset, cls, module);
 """ + ''.join(f'CREATE UNIQUE INDEX {m}_genes_gene ON {m}_genes(gene);\n' for m in MATRICES)
 
 
@@ -125,11 +143,82 @@ def load_de(path, group):
     return de, d[['Gene', 'common_name']].set_axis(['gene', 'symbol'], axis=1)
 
 
+def modules(path, spatial):
+    """Module membership (gene, cls, module), and each module's spatial profile: the mean over its genes of
+    their control expression z-scored across the regions of each tissue."""
+    m = pd.read_csv(path, sep='\t').set_axis(['gene', 'cls', 'module'], axis=1)
+    c = spatial[(spatial.diagnosis == 'Control') & ~spatial.region.isin(MODULE_SKIP)]
+    wide = c.set_index(['gene', 'tissue', 'region']).value.unstack(['tissue', 'region'])
+    # regions x genes per tissue; a gene flat across a tissue gets NaN there, which the mean skips
+    z = wide.T.groupby(level='tissue').transform(lambda x: (x - x.mean()) / x.std()).T
+    profiles = z.reindex(m.gene).groupby([m.cls.to_numpy(), m.module.to_numpy()]).mean().rename_axis(['cls', 'module'])
+    return m, profiles.stack(['tissue', 'region'], future_stack=True).dropna().rename('value').reset_index()
+
+
+def module_scores(path, unit, metadata):
+    """Every module's score per subject, tissue and unit (region or cell type) in long format, with the subject's
+    diagnosis from the metadata file's obs. A class's layer is NaN for module ids it lacks, which are dropped."""
+    a = ad.read_h5ad(path)
+    diagnosis = ad.read_h5ad(metadata, backed='r').obs.groupby('Subject ID', observed=True).Diagnosis.first()
+    rows = pd.MultiIndex.from_arrays([a.obs['Subject ID'].astype(str), a.obs.Tissue.astype(str).replace(SCORE_TISSUES),
+                                      a.obs[unit].astype(str)], names=['subject', 'tissue', 'unit'])
+    long = pd.concat({cls: pd.DataFrame(np.asarray(a.layers[cls]), index=rows, columns=a.var_names.astype(int))
+                      .rename_axis(columns='module').stack().rename('score')
+                      for cls in a.layers if cls is not None}, names=['cls'])  # None: the empty X
+    long = long.dropna().reset_index()  # stack keeps NaN
+    long['diagnosis'] = long.subject.map(diagnosis.astype(str))
+    return long[['cls', 'module', 'subject', 'diagnosis', 'tissue', 'unit', 'score']]
+
+
+def module_stats(scores):
+    """Per module, tissue, unit and diagnosis: subjects (n) and mean score; for each other diagnosis against
+    controls, log2 of the ratio of means and Welch's t-test p (at least MIN_N subjects a side), with padj
+    Benjamini-Hochberg over every test in the table."""
+    keys = ['cls', 'module', 'tissue', 'unit']
+    g = scores.groupby([*keys, 'diagnosis']).score.agg(n='size', mean='mean', var='var').reset_index()
+    t = g.merge(g[g.diagnosis == 'Control'].drop(columns='diagnosis'), on=keys, how='left', suffixes=('', '_c'))
+    case = t.diagnosis != 'Control'
+    a, b = t['var'] / t.n, t.var_c / t.n_c
+    with np.errstate(divide='ignore', invalid='ignore'):
+        welch = (t['mean'] - t.mean_c) / np.sqrt(a + b)
+        df = (a + b) ** 2 / (a ** 2 / (t.n - 1) + b ** 2 / (t.n_c - 1))
+        l2fc = np.log2(t['mean'] / t.mean_c)
+    t['p'] = pd.Series(2 * stats.t.sf(np.abs(welch), df), t.index).where(case & (t.n >= MIN_N) & (t.n_c >= MIN_N))
+    t['l2fc'] = l2fc.where(case & np.isfinite(l2fc))
+    tested = t.p.notna()
+    t.loc[tested, 'padj'] = stats.false_discovery_control(t.p[tested])
+    return t[[*keys, 'diagnosis', 'n', 'mean', 'l2fc', 'p', 'padj']]
+
+
+def generic_terms(path):
+    """The FILTER_ONTOLOGIES list from a Python file, read as data: raw_data is never executed."""
+    for node in ast.parse(Path(path).read_text()).body:
+        if isinstance(node, ast.Assign) and [t.id for t in node.targets] == ['FILTER_ONTOLOGIES']:
+            return set(ast.literal_eval(node.value))
+    raise ValueError(f'{path}: no FILTER_ONTOLOGIES list')
+
+
+def enrichment(path, generic=()):
+    """g:Profiler terms enriched in each module, less the generic ones: (cls, module, source, term, name, p_value,
+    term_size, intersection_size); p_value is g:Profiler's multiple-testing adjusted p."""
+    cols = {'Spatial_Module_Category': 'cls', 'Spatial_Module': 'module', 'source': 'source', 'native': 'term',
+            'name': 'name', 'p_value': 'p_value', 'term_size': 'term_size', 'intersection_size': 'intersection_size'}
+    d = pd.read_csv(path, sep='\t', usecols=list(cols)).rename(columns=cols)[list(cols.values())]
+    return d[~d.term.isin(generic)]
+
+
 def build(raw, db, block=256):
     raw, db = Path(raw), Path(db)
     spatial, genes, samples = spatial_means(raw / SPATIAL, block)
     names = [genes]
     print(f'spatial: {len(spatial):,} region means')
+    module_genes, module_spatial = modules(raw / MODULES, spatial)
+    print(f'modules: {module_genes.groupby("cls").module.nunique().to_dict()}')
+    terms = enrichment(raw / ONTOLOGY, generic_terms(raw / GENERIC_TERMS))
+    print(f'enrichment: {len(terms):,} terms')
+    scores = pd.concat(module_stats(module_scores(raw / f, unit, raw / meta)).assign(dataset=name)
+                       for name, (f, unit, meta) in SCORES.items())
+    print(f'module stats: {scores.groupby("dataset").p.count().to_dict()} tests')
 
     # Each per-sample matrix goes to a temp file now, to free its memory, and into place with the database.
     db.parent.mkdir(parents=True, exist_ok=True)
@@ -171,7 +260,8 @@ def build(raw, db, block=256):
     tmp.unlink(missing_ok=True)
     con = sqlite3.connect(tmp)
     for table, df in [('genes', genes), ('spatial', spatial), ('samples', samples), ('bf', bf), ('de', pd.concat(de)),
-                      ('bulk_pca', bulk_pca), *tables]:
+                      ('bulk_pca', bulk_pca), ('modules', module_genes), ('module_spatial', module_spatial),
+                      ('enrichment', terms), ('module_stats', scores), *tables]:
         df.to_sql(table, con, index=False)
     con.executescript(INDEXES)
     con.close()

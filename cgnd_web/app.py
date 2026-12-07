@@ -6,7 +6,9 @@ from pathlib import Path
 import tornado.web
 
 from .handlers.gene import FIGURES, FigureHandler, GeneHandler
-from .handlers.search import IndexHandler, SearchHandler, SuggestHandler
+from .handlers.modules import EnrichmentHandler, ModuleScoresHandler, ModulesHandler, OverlapHandler
+from .handlers import NotFoundHandler
+from .handlers.search import GeneSearchHandler, HomeHandler, SearchHandler, SuggestHandler
 from .store import Store
 
 HERE = Path(__file__).parent
@@ -20,13 +22,19 @@ def figure_version(db):
 
 def make_app(db, debug=False):
     return tornado.web.Application([
-        (r'/', IndexHandler),
+        (r'/', HomeHandler),
+        (r'/gene', GeneSearchHandler),
         (r'/search', SearchHandler),
         (r'/api/suggest', SuggestHandler),
         (r'/gene/([^/]+)', GeneHandler),
         (rf'/gene/([^/]+)/({"|".join(FIGURES)})\.svg', FigureHandler),
+        (r'/modules', ModulesHandler),
+        (r'/modules/overlap\.svg', OverlapHandler),
+        (r'/modules/enrichment\.(svg|json)', EnrichmentHandler),
+        (r'/modules/(spatial|sn)\.svg', ModuleScoresHandler),
     ], template_path=HERE / 'templates', static_path=HERE / 'static', store=Store(db),
-        figure_version=figure_version(db), compress_response=True, debug=debug)
+        figure_version=figure_version(db), default_handler_class=NotFoundHandler,
+        compress_response=True, debug=debug)
 
 
 async def serve(port, db, debug):

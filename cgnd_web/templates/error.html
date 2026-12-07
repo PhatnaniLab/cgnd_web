@@ -1,6 +1,8 @@
 {% extends "base.html" %}
-{% block title %}{{ status }} · CGND gene expression{% end %}
+{% block title %}{{ status }} · CGND{% end %}
 {% block body %}
 <h1>{{ status }}: {{ reason }}</h1>
-<p><a href="/">Back to search</a></p>
+<p>{{ 'This page does not exist.' if status == 404 else 'Something went wrong with this request.' }}
+  Go to the <a href="/">home page</a>, <a href="/gene">look up a gene</a> or browse the
+  <a href="/modules">spatial gene expression modules</a>.</p>
 {% end %}

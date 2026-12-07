@@ -26,8 +26,19 @@ def fetch(db):
     return lambda path: asyncio.run(go(path))
 
 
-def test_index(fetch):
-    assert fetch('/').code == 200
+def test_home_renders_markdown(fetch):
+    r = fetch('/')
+    assert r.code == 200 and b'<a href="/gene">Gene Expression</a></strong>' in r.body
+
+
+def test_gene_search_page(fetch):
+    r = fetch('/gene')
+    assert r.code == 200 and b'class="search"' in r.body
+
+
+def test_unknown_url_gets_site_error_page(fetch):
+    r = fetch('/no/such/page')
+    assert r.code == 404 and b'class="brand"' in r.body and b'404: Not Found' in r.body
 
 
 def test_search_single_match_redirects_to_gene(fetch):
@@ -46,6 +57,9 @@ def test_gene_page(fetch):
     assert r.code == 200 and b'STMN2' in r.body and b'data-param="tissue"' in r.body
     assert b'spatial.svg?v=' in r.body  # versioned so browsers refetch after updates
     assert fetch('/gene/stmn2').headers['Location'] == '/search?q=stmn2'
+    assert b'Spatial Gene Modules' in r.body and b'module_spatial.svg' in r.body
+    r = fetch('/gene/ENSG04')
+    assert b'in no module' in r.body and b'module_spatial.svg' not in r.body
 
 
 def test_spatial_svg(fetch):
@@ -53,10 +67,33 @@ def test_spatial_svg(fetch):
     assert r.headers['Content-Type'] == 'image/svg+xml' and b'<svg' in r.body
     assert fetch('/gene/ENSG01/spatial.svg?cmap=magma').code == 200
     assert fetch('/gene/ENSG01/spatial.svg?cmap=bogus').code == 400
-    for name in ['pca.svg', 'bulk.svg', 'sn_coarse.svg', 'sn_fine.svg?tissue=Spinal_Cord', 'sn_fine.svg?tissue=Hippocampus']:
+    for name in ['pca.svg', 'bulk.svg', 'sn_coarse.svg', 'sn_fine.svg?tissue=Spinal_Cord', 'sn_fine.svg?tissue=Hippocampus',
+                 'module_overlap.svg', 'module_spatial.svg']:
         assert b'<svg' in fetch(f'/gene/ENSG01/{name}').body, name
     assert fetch('/gene/ENSG01/sn_fine.svg?tissue=bogus').code == 400
+    assert b'<svg' in fetch('/gene/ENSG04/module_overlap.svg').body  # in no module: nothing outlined
     assert fetch('/gene/NOPE/spatial.svg').code == 404
+
+
+def test_modules_page_and_figures(fetch):
+    r = fetch('/modules')
+    assert r.code == 200 and b'Barretto LSC' in r.body and b'value="Sloan_FTC_Spatial_Module:2"' in r.body
+    assert b'data-param="offset"' in r.body and b'<option value="all">All sources' in r.body
+    lsc, sloan = 'Barretto_LSC_Spatial_Module', 'Sloan_FTC_Spatial_Module'
+    for q in ['overlap.svg', f'overlap.svg?rows={sloan}&cols={lsc}', f'overlap.svg?rows={lsc}&cols={lsc}',
+              'enrichment.svg', f'enrichment.svg?module={lsc}:1&source=REAC&max_size=0',
+              f'enrichment.svg?module={lsc}:1&n=10&offset=2', f'enrichment.svg?module={lsc}:1&offset=99',
+              'spatial.svg', f'spatial.svg?module={sloan}:2&cmap=magma', f'sn.svg?module={lsc}:1']:
+        r = fetch(f'/modules/{q}')
+        assert r.code == 200 and b'<svg' in r.body, q
+    assert b'terms 3-4 of 4' in fetch(f'/modules/enrichment.svg?module={lsc}:1&n=10&offset=2').body
+    total = lambda q: json.loads(fetch(f'/modules/enrichment.json?module={lsc}:1&{q}').body)['total']
+    assert (total('max_size=500'), total('source=all'), total('source=TF')) == (3, 4, 1)  # 'all' leaves out TF
+    for q in ['overlap.svg?rows=bogus', f'enrichment.svg?module={lsc}:99', f'enrichment.svg?module={lsc}:x',
+              'enrichment.svg?source=bogus', 'enrichment.svg?max_size=7', 'enrichment.svg?max_size=-1',
+              'enrichment.svg?n=7', 'enrichment.svg?offset=-1', 'enrichment.json?source=bogus',
+              'spatial.svg?cmap=bogus', f'spatial.svg?module={lsc}:0', 'sn.svg?cmap=bogus']:
+        assert fetch(f'/modules/{q}').code == 400, q
 
 
 def test_suggest_api(fetch):

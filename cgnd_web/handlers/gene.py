@@ -1,7 +1,4 @@
-from concurrent.futures import ThreadPoolExecutor
-
 from tornado.escape import url_escape
-from tornado.ioloop import IOLoop
 from tornado.web import HTTPError
 
 from .. import plots
@@ -16,8 +13,10 @@ FIGURES = {
         plots.sn_svg, s.expression('sn_coarse', gene), s.de(gene, 'sn_coarse'), tissue),
     'sn_fine': lambda s, gene, cmap, tissue: (
         plots.sn_svg, s.expression('sn_fine', gene), s.de(gene, 'sn_fine'), tissue),
+    'module_overlap': lambda s, gene, cmap, tissue: (plots.module_overlap_svg, s.modules, s.gene_modules(gene)),
+    'module_spatial': lambda s, gene, cmap, tissue: (
+        plots.module_spatial_svg, s.module_spatial(gene), s.gene_modules(gene), s.module_sizes),
 }
-PLOTTER = ThreadPoolExecutor(1)  # matplotlib is not thread safe: draw one figure at a time
 
 
 class GeneHandler(BaseHandler):
@@ -25,9 +24,12 @@ class GeneHandler(BaseHandler):
         symbol = self.store.symbol(gene)
         if symbol is None:  # a symbol or lower-case id: let search resolve it
             return self.redirect(f'/search?q={url_escape(gene)}')
+        mine = self.store.gene_modules(gene)
+        modules = [(label, mine.get(cls), self.store.module_sizes.get((cls, mine.get(cls))))
+                   for cls, (label, *_) in plots.MODULE_CLASSES.items()]
         self.render('gene.html', gene=gene, symbol=symbol, bulk=self.store.expression('bulk', gene) is not None,
                     bf_sig=plots.BF_SIG, cmaps=plots.CMAPS, cmap=plots.CMAP, sn_tissues=plots.SN_TISSUES,
-                    version=self.settings['figure_version'])
+                    modules=modules, in_modules=bool(mine), version=self.settings['figure_version'])
 
 
 class FigureHandler(BaseHandler):
@@ -41,7 +43,4 @@ class FigureHandler(BaseHandler):
         draw, *args = FIGURES[name](self.store, gene, cmap, tissue)
         if any(a is None for a in args):  # e.g. a gene missing from bulk RNA-seq
             raise HTTPError(404)
-        svg = await IOLoop.current().run_in_executor(PLOTTER, draw, *args)
-        self.set_header('Content-Type', 'image/svg+xml')
-        self.set_header('Cache-Control', 'public, max-age=86400')
-        self.write(svg)
+        await self.write_svg(draw, *args)

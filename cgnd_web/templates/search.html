@@ -1,6 +1,7 @@
 {% extends "base.html" %}
-{% block title %}{{ q }} · CGND gene expression{% end %}
+{% block title %}{{ q }} · CGND{% end %}
 {% block body %}
+{% include "search_form.html" %}
 {% if hits %}
 <h1>Several genes match “{{ q }}”</h1>
 <ul>{% for gene, symbol in hits %}<li><a href="/gene/{{ gene }}">{{ symbol }}</a> <small>{{ gene }}</small></li>{% end %}</ul>

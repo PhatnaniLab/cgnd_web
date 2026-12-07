@@ -1,0 +1,6 @@
+<form class="search" action="/search">
+  <input name="q" value="{{ q }}" list="genes" placeholder="Gene symbol or Ensembl ID" autocomplete="off" required>
+  <datalist id="genes"></datalist>
+  <button>Search</button>
+</form>
+<script src="{{ static_url('js/search.js') }}"></script>

@@ -1,11 +1,11 @@
-// Draw figures (img[data-src]) with the options they use (data-uses names select[data-param]s),
-// redrawing when an option changes; choices are remembered across genes.
+// Draw figures (img[data-src]) with the options they use (data-uses names [data-param]s: selects, or inputs that
+// other scripts set before calling draw()), redrawing when a select changes; select choices are remembered.
 const selects = document.querySelectorAll('select[data-param]');
 
 function draw() {
   document.querySelectorAll('img[data-src]').forEach(img => {
     const params = img.dataset.uses.split(' ').map(p =>
-      p + '=' + encodeURIComponent(document.querySelector(`select[data-param="${p}"]`).value));
+      p + '=' + encodeURIComponent(document.querySelector(`[data-param="${p}"]`).value));
     img.src = img.dataset.src + '&' + params.join('&');  // unchanged src: no refetch
   });
 }

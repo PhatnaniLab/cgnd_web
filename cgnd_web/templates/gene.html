@@ -1,17 +1,24 @@
 {% extends "base.html" %}
-{% block title %}{{ symbol }} · CGND gene expression{% end %}
+{% block title %}{{ symbol }} · CGND{% end %}
 {% block body %}
+{% include "search_form.html" %}
 <h1>{{ symbol }} <small>{{ gene }}</small></h1>
+{% set fig = lambda name: f'/gene/{url_escape(gene)}/{name}.svg?v={version}' %}
+<nav class="tabs">
+  <a href="#expression" data-tab="expression">Expression Data</a>
+  <a href="#modules" data-tab="modules">Spatial Gene Modules</a>
+</nav>
+
+<div class="tab" data-tab="expression">
 <label class="note">Expression colormap
   <select data-param="cmap">{% for c in cmaps %}<option{{ ' selected' if c == cmap else '' }}>{{ c }}</option>{% end %}</select>
 </label>
-{% set fig = lambda name: f'/gene/{url_escape(gene)}/{name}.svg?v={version}' %}
 
 <section>
   <h2>Spatial expression</h2>
   <p class="note">Counts: mean log2(CPM + 1) per region. log2FC: Splotch fold change;
     * marks a Bayes factor above {{ bf_sig }}. Grey: no data.</p>
-  <img class="figure" data-src="{{ fig('spatial') }}" data-uses="cmap" alt="Spatial expression of {{ symbol }}">
+  <img class="figure" loading="lazy" data-src="{{ fig('spatial') }}" data-uses="cmap" alt="Spatial expression of {{ symbol }}">
 </section>
 
 <section>
@@ -20,8 +27,8 @@
   <p class="note">PCA: every sample, coloured by tissue (grey: other sources) and by log2(CPM + 1); stripes: CPM, one dot per sample. Control: non-neurological controls;
     OND: other neurological disorders. Bars are medians. Beside each stripe: samples (n) and DESeq log2 fold change
     and padj against controls; bold is padj &lt; 0.05.</p>
-  <img class="figure" data-src="{{ fig('pca') }}" data-uses="cmap" alt="PCA of bulk samples coloured by {{ symbol }}">
-  <img class="figure" src="{{ fig('bulk') }}" alt="{{ symbol }} expression per bulk sample with DESeq results">
+  <img class="figure" loading="lazy" data-src="{{ fig('pca') }}" data-uses="cmap" alt="PCA of bulk samples coloured by {{ symbol }}">
+  <img class="figure" loading="lazy" src="{{ fig('bulk') }}" alt="{{ symbol }} expression per bulk sample with DESeq results">
   {% else %}
   <p class="note">Not measured in bulk RNA-seq.</p>
   {% end %}
@@ -35,9 +42,42 @@
     <select data-param="tissue">{% for t, name in sn_tissues.items() %}<option value="{{ t }}">{{ name }}</option>{% end %}</select>
   </label>
   <h3>Cell types</h3>
-  <img class="figure" data-src="{{ fig('sn_coarse') }}" data-uses="tissue" alt="{{ symbol }} per cell type">
+  <img class="figure" loading="lazy" data-src="{{ fig('sn_coarse') }}" data-uses="tissue" alt="{{ symbol }} per cell type">
   <h3>Cell subtypes</h3>
-  <img class="figure" data-src="{{ fig('sn_fine') }}" data-uses="tissue" alt="{{ symbol }} per cell subtype">
+  <img class="figure" loading="lazy" data-src="{{ fig('sn_fine') }}" data-uses="tissue" alt="{{ symbol }} per cell subtype">
 </section>
+</div>
+
+<div class="tab" data-tab="modules" hidden>
+<section>
+  <h2>Modules holding {{ symbol }}</h2>
+  <p class="note">Four independent spatial clusterings of genes: Barretto lumbar spinal cord (LSC) and motor cortex (MTC),
+    and two of frontal cortex (FTC).</p>
+  <table class="modules">
+    <tr><th>Class</th><th>Module</th><th>Genes</th></tr>
+    {% for label, module, size in modules %}
+    <tr><td>{{ label }}</td><td>{{ module if module is not None else '–' }}</td><td>{{ size or '' }}</td></tr>
+    {% end %}
+  </table>
+  {% if in_modules %}
+  <p class="note">Each module on its tissue: mean over its genes of their control expression, z-scored across the
+    tissue's regions (frontal: averaged over BA44, BA46 and BA9).</p>
+  <img class="figure" loading="lazy" src="{{ fig('module_spatial') }}" alt="Spatial profiles of the modules holding {{ symbol }}">
+  {% else %}
+  <p class="note">{{ symbol }} is in no module.</p>
+  {% end %}
+</section>
+
+<section>
+  <h2>Module overlap between classes</h2>
+  <p class="note">Jaccard index (genes shared / genes in either) between the modules of each pair of classes.
+    Modules are ordered by clustering their overlaps, so matching modules fall on a diagonal.
+    {% if in_modules %}Outlined in red: the modules holding {{ symbol }}.{% end %}</p>
+  <img class="figure" loading="lazy" src="{{ fig('module_overlap') }}" alt="Overlap between the modules of each pair of classes">
+</section>
+</div>
 {% end %}
-{% block scripts %}<script src="{{ static_url('js/figures.js') }}"></script>{% end %}
+{% block scripts %}
+<script src="{{ static_url('js/tabs.js') }}"></script>
+<script src="{{ static_url('js/figures.js') }}"></script>
+{% end %}

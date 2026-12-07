@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Spatial gene expression modules · CGND{% end %}
+{% block body %}
+<h1>Spatial gene expression modules</h1>
+<p class="note">Four independent spatial clusterings of genes: Barretto lumbar spinal cord (LSC) and motor cortex (MTC),
+  and two of frontal cortex (FTC). Within a set each gene is in at most one module.</p>
+<table class="modules">
+  <tr><th>Set</th><th>Modules</th><th>Genes</th><th>Genes per module: median (range)</th></tr>
+  {% for cls, label, sizes in sets %}
+  <tr><td>{{ label }}</td><td>{{ len(sizes) }}</td><td>{{ genes[cls] }}</td>
+    <td>{{ int(sizes.median()) }} ({{ sizes.min() }}–{{ sizes.max() }})</td></tr>
+  {% end %}
+</table>
+{% set fig = lambda name: f'/modules/{name}.svg?v={version}' %}
+
+<section>
+  <h2>Compare module sets</h2>
+  <p class="note">Jaccard index (genes shared / genes in either) between the modules of two sets; values of 0.1 and above
+    are written in. Rows are ordered by clustering their overlaps and each column follows its best match, so
+    matching modules fall on the diagonal.</p>
+  <label class="note">Rows
+    <select data-param="rows">{% for cls, label, _ in sets %}<option value="{{ cls }}">{{ label }}</option>{% end %}</select>
+  </label>
+  <label class="note">Columns
+    <select data-param="cols">{% for i, (cls, label, _) in enumerate(sets) %}<option value="{{ cls }}"{{ ' selected' if i == 1 else '' }}>{{ label }}</option>{% end %}</select>
+  </label>
+  <img class="figure" loading="lazy" data-src="{{ fig('overlap') }}" data-uses="rows cols" alt="Overlap between the modules of two sets">
+</section>
+
+<section>
+  <h2>Module</h2>
+  <label class="note">Set
+    <select id="module-set">{% for cls, label, _ in sets %}<option value="{{ cls }}">{{ label }}</option>{% end %}</select>
+  </label>
+  <label class="note">Module
+    <select data-param="module">{% for cls, label, sizes in sets %}{% for m, n in sizes.items() %}
+      <option value="{{ cls }}:{{ m }}" data-set="{{ cls }}">{{ m }} ({{ n }} genes)</option>{% end %}{% end %}
+    </select>
+  </label>
+
+  <p class="note">Module scores are min-max scaled per module across all samples and tissues, so 0-1 everywhere.
+    Counts: mean score over subjects. log2FC: log2 of the ALS (or ALSci) mean over the control mean; * marks
+    padj &lt; {{ padj }} by Welch's t-test against controls (at least {{ min_n }} subjects per group),
+    Benjamini-Hochberg adjusted over every test in the dataset. N: subjects. Panels with too few subjects are left
+    blank, as on the gene page.</p>
+  <label class="note">Colormap
+    <select data-param="cmap">{% for c in cmaps %}<option{{ ' selected' if c == cmap else '' }}>{{ c }}</option>{% end %}</select>
+  </label>
+
+  <h3>Spatial expression</h3>
+  <p class="note">Grey: no data. Hippocampus is scored too but has no drawing yet.</p>
+  <img class="figure" loading="lazy" data-src="{{ fig('spatial') }}" data-uses="module cmap" alt="Spatial module scores">
+
+  <h3>snRNA-seq</h3>
+  <p class="note">Module scores per subject and cell type: control mean scores, then log2FC of ALS and of ALSci
+    against controls, a column per tissue. Hippocampus (controls only) is left out. Blank: no data.</p>
+  <img class="figure" loading="lazy" data-src="{{ fig('sn') }}" data-uses="module cmap" alt="snRNA-seq module scores">
+
+  <div id="enrichment">
+  <h3>Enrichment</h3>
+  <p class="note">The module's terms from g:Profiler (adjusted p &lt; 0.05), most significant first, N at a time.
+    Beside each bar: genes in both module and term / genes in the term. Generic GO terms (e.g. "cellular process",
+    "binding") are left out; capping term size favours more specific terms. All sources leaves out
+    {{ ', '.join(not_in_all) }}: choose them on their own.</p>
+  <label class="note">Source
+    <select data-param="source">{% for s, name in sources.items() %}<option value="{{ s }}">{{ name }}</option>{% end %}</select>
+  </label>
+  <label class="note">Largest term (genes)
+    <select data-param="max_size">{% for n, name in term_sizes.items() %}<option value="{{ n }}"{{ ' selected' if n == term_size else '' }}>{{ name }}</option>{% end %}</select>
+  </label>
+  <label class="note">N
+    <select data-param="n">{% for n in n_terms %}<option{{ ' selected' if n == n_term else '' }}>{{ n }}</option>{% end %}</select>
+  </label>
+  <input type="hidden" data-param="offset" value="0" autocomplete="off">
+  <img class="figure" loading="lazy" data-src="{{ fig('enrichment') }}" data-uses="module source max_size n offset" alt="Terms enriched in the module">
+  <div class="pager"><button type="button">&lsaquo; Previous</button> <span class="note"></span> <button type="button">Next &rsaquo;</button></div>
+  </div>
+</section>
+{% end %}
+{% block scripts %}
+<script src="{{ static_url('js/figures.js') }}"></script>
+<script src="{{ static_url('js/modules.js') }}"></script>
+{% end %}

@@ -1,5 +1,7 @@
+import numpy as np
 import pytest
 
+from cgnd_web import plots
 from cgnd_web.store import Store
 
 
@@ -52,3 +54,36 @@ def test_de_and_bf(store):
     assert set(store.de('ENSG01', 'sn_fine').grp) == {'ALS', 'OND'}
     assert store.de('ENSG04', 'bulk').empty
     assert sorted(store.bf('ENSG01').diagnosis) == ['ALS', 'ALSci']  # both Bayes factor files
+
+
+def test_gene_modules_and_sizes(store):
+    sloan = 'Sloan_FTC_Spatial_Module'
+    assert store.gene_modules('ENSG02') == {**{c: 1 for c in plots.MODULE_CLASSES}, sloan: 2}
+    assert store.gene_modules('ENSG04') == {}
+    assert store.module_sizes[sloan, 2] == 2 and store.module_sizes['Barretto_LSC_Spatial_Module', 1] == 2
+
+
+def test_enrichment_top_terms_by_p_and_size_cap(store):
+    lsc = 'Barretto_LSC_Spatial_Module'
+    assert store.enrichment(lsc, 1, ['GO:BP']).term.tolist() == ['GO:1', 'GO:2', 'GO:3']
+    assert store.enrichment(lsc, 1, ['GO:BP'], max_size=500).term.tolist() == ['GO:2', 'GO:3']
+    assert store.enrichment(lsc, 1, ['GO:BP'], limit=1).term.tolist() == ['GO:1']
+    assert store.enrichment(lsc, 2, ['GO:BP']).empty
+
+
+def test_enrichment_several_sources_pages_and_count(store):
+    lsc, both = 'Barretto_LSC_Spatial_Module', ['GO:BP', 'REAC']
+    assert store.enrichment(lsc, 1, both).term.tolist() == ['GO:1', 'GO:2', 'REAC:1', 'GO:3']  # by p across sources
+    assert store.enrichment(lsc, 1, both, limit=2, offset=2).term.tolist() == ['REAC:1', 'GO:3']
+    assert store.enrichment_count(lsc, 1, both) == 4 and store.enrichment_count(lsc, 1, ['GO:BP'], 500) == 2
+
+
+def test_module_stats_per_dataset(store):
+    d = store.module_stats('spatial', 'Barretto_LSC_Spatial_Module', 1).set_index(['tissue', 'unit', 'diagnosis'])
+    assert d['mean']['Spinal_Cord', 'Vent_Horn', 'ALS'] == 0.2 and d.n['Spinal_Cord', 'Vent_Horn', 'Control'] == 1
+    assert d.l2fc['Spinal_Cord', 'Vent_Horn', 'ALS'] == pytest.approx(np.log2(0.2 / 0.6))
+    assert d.p.isna().all()  # one subject a side: no test
+    assert ('Cortex_Motor', 'Layer_5', 'ALS') in d.index  # file's Motor_Cortex renamed
+    sn = store.module_stats('sn', 'Barretto_LSC_Spatial_Module', 1)
+    assert sn[['unit', 'diagnosis']].values.tolist() == [['Astrocyte', 'ALS'], ['Astrocyte', 'Control']]
+    assert store.module_stats('spatial', 'Barretto_LSC_Spatial_Module', 0).empty  # NaN layer column dropped

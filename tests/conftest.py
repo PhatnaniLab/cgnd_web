@@ -4,14 +4,15 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from cgnd_web import build
+from cgnd_web import build, plots
 
 GENES = pd.DataFrame({'common_name': ['STMN2', 'DUP', 'DUP', 'GFAP']},
                      index=['ENSG01', 'ENSG02', 'ENSG03', 'ENSG04'])
 OBS = pd.DataFrame({'Tissue': ['Spinal_Cord'] * 3 + ['Cortex_Motor'] * 2,
                     'AAR': ['Vent_Horn', 'Vent_Horn', 'Cent_Can', 'Layer_5', 'Layer_5'],
                     'Diagnosis': ['ALS', 'ALS', 'Control', 'ALS', 'Control'],
-                   'Internal tissue ID': ['T1', 'T1', 'T2', 'T3', 'T4']},  # s0, s1: two arrays of one tissue
+                   'Internal tissue ID': ['T1', 'T1', 'T2', 'T3', 'T4'],  # s0, s1: two arrays of one tissue
+                   'Subject ID': ['A', 'A', 'B', 'A', 'C']},
                    index=[f's{i}' for i in range(5)])
 X = np.array([[1, 0, 0, 3], [3, 0, 0, 7], [0, 1, 0, 0], [15, 0, 0, 0], [7, 0, 0, 0]], dtype=float)
 BULK_OBS = pd.DataFrame({
@@ -28,6 +29,35 @@ SN_OBS = pd.DataFrame({
     'Diagnosis': ['ALS', 'ALS', 'Control'], 'Cell_Type': 'Astrocyte', 'Cell_Subtype': ['AST1', 'AST2', 'AST1'],
     'X_subset_counts': SN_SUBSET, 'X_size_factor': SN_SUBSET / 1e6}, index=[f'n{i}' for i in range(3)])
 SN_X = np.array([[2, 0, 0, 1], [3, 0, 0, 1], [1, 0, 0, 1]], dtype=float) / (SN_SUBSET[:, None] / 1e6)
+# Every class puts ENSG01 and ENSG02 together, except the last, which splits them; GFAP (ENSG04) is in no module
+MODULES = pd.DataFrame([(g, c, m) for c in plots.MODULE_CLASSES
+                        for g, m in [('ENSG01', 1), ('ENSG02', 1), ('ENSG03', 2)]], columns=['id', 'Module_Class', 'Module'])
+MODULES.loc[MODULES.index[-2], 'Module'] = 2
+LSC = 'Barretto_LSC_Spatial_Module'
+# g:Profiler output for LSC module 1: a generic root term (filtered out), one huge GO:BP term, two smaller ones,
+# a Reactome term, and a TF motif (not in 'all')
+ONTOLOGY = pd.DataFrame({
+    'source': ['GO:BP', 'GO:BP', 'GO:BP', 'GO:BP', 'REAC', 'TF'],
+    'native': ['GO:0008150', 'GO:1', 'GO:2', 'GO:3', 'REAC:1', 'TF:1'],
+    'name': ['biological_process', 'cellular process', 'axon guidance', 'synapse assembly', 'Axon guidance', 'motif'],
+    'p_value': [1e-80, 1e-50, 1e-5, 1e-3, 1e-4, 1e-90], 'significant': True,
+    'term_size': [17000, 16000, 300, 100, 500, 15000],
+    'query_size': 2, 'intersection_size': 2, 'effective_domain_size': 100, 'Spatial_Module': 1,
+    'Spatial_Module_Category': LSC})
+# Spatial module scores per subject x tissue x region, a layer per class over module ids 0-2; no class has module 0
+# (NaN). Module 1: A (ALS) and B (Control) in the ventral horn (0.2, 0.6), A in motor layer 5 (1.0), A in
+# hippocampus (0.5). snRNA-seq: the same per subject x tissue x cell type, A and B spinal astrocytes.
+SCORES_OBS = pd.DataFrame({'Subject ID': ['A', 'B', 'A', 'A'],
+                           'Tissue': ['Spinal_Cord', 'Spinal_Cord', 'Motor_Cortex', 'Hippocampus'],
+                           'AAR': ['Vent_Horn', 'Vent_Horn', 'Layer_5', 'CA4']}, index=[f'm{i}' for i in range(4)])
+SCORES = np.array([[np.nan, 0.2, 0.0], [np.nan, 0.6, 1.0], [np.nan, 1.0, 0.3], [np.nan, 0.5, 0.5]])
+SN_SCORES_OBS = pd.DataFrame({'Subject ID': ['A', 'B'], 'Tissue': 'Spinal_Cord', 'Cell_Type': 'Astrocyte'},
+                             index=['c0', 'c1'])
+GENERIC = """FILTER_ONTOLOGIES = [
+    'GO:0008150',  # biological_process
+    'GO:0008150'
+]
+"""
 
 
 def de_table(group, **extra):
@@ -41,6 +71,13 @@ def db(tmp_path_factory):
     raw = tmp_path_factory.mktemp('raw')
     (raw / 'expression').mkdir()
     (raw / 'differential_expression').mkdir()
+    (raw / 'modules').mkdir()
+    MODULES.to_csv(raw / build.MODULES, sep='\t', index=False)
+    ONTOLOGY.to_csv(raw / build.ONTOLOGY, sep='\t')  # unnamed index column, as in the real file
+    (raw / build.GENERIC_TERMS).write_text(GENERIC)
+    for (path, _, _), obs, x in [(build.SCORES['spatial'], SCORES_OBS, SCORES), (build.SCORES['sn'], SN_SCORES_OBS, SCORES[:2])]:
+        ad.AnnData(np.zeros_like(x), obs=obs, var=pd.DataFrame(index=['0', '1', '2']),
+                   layers={c: x for c in plots.MODULE_CLASSES}).write_h5ad(raw / path)
     ad.AnnData(X, obs=OBS, var=GENES).write_h5ad(raw / build.SPATIAL)
     ad.AnnData(BULK_X, obs=BULK_OBS, var=GENES, obsm={'X_pca': np.arange(8.).reshape(4, 2)},
                uns={'pca': {'variance_ratio': np.array([0.6, 0.2])}}).write_h5ad(raw / build.BULK)

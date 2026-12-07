@@ -1,8 +1,10 @@
 {% extends "base.html" %}
+{% block title %}Gene expression · CGND{% end %}
 {% block body %}
-<h1>Look up a gene</h1>
+<h1>Gene expression</h1>
 <p>Search by gene symbol or Ensembl ID to see its spatial expression across cortex and spinal cord,
   and differential expression in bulk and single-nucleus RNA-seq.</p>
+{% include "search_form.html" %}
 <p>Examples:
   {% for g in ['STMN2', 'GFAP', 'TARDBP', 'CHI3L1'] %}<a href="/search?q={{ g }}">{{ g }}</a> {% end %}
 </p>
