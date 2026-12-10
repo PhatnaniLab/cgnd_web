@@ -9,11 +9,15 @@
 <body>
   <header>
     <a class="brand" href="/">CGND</a>
-    {% set gene_page = request.path.startswith(('/gene', '/search')) %}
-    {% set modules_page = request.path.startswith('/modules') %}
+    {# loop names unlike any page's: a template's variables are shared with the pages extending it #}
+    {% set header_tabs = [('/gene', ('/gene', '/search'), 'Gene Expression'),
+                          ('/summary', ('/summary',), 'Dataset Summary'),
+                          ('/metadata', ('/metadata',), 'Transcriptomic Sample Metadata'),
+                          ('/markers', ('/markers',), 'Cell Type and Region Markers'),
+                          ('/modules', ('/modules',), 'Spatial Gene Expression Modules')] %}
     <nav>
-      <a href="/gene" class="{{ 'active' if gene_page else '' }}">Gene Expression</a>
-      <a href="/modules" class="{{ 'active' if modules_page else '' }}">Spatial Gene Expression Modules</a>
+      {% for tab_href, tab_paths, tab_title in header_tabs %}<a href="{{ tab_href }}" class="{{ 'active' if request.path.startswith(tab_paths) else '' }}">{{ tab_title }}</a>
+      {% end %}
     </nav>
   </header>
   <main>{% block body %}{% end %}</main>

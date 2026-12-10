@@ -1,12 +1,13 @@
 import asyncio
 import json
+import re
 
 import pytest
 from tornado.httpclient import AsyncHTTPClient
 from tornado.httpserver import HTTPServer
 from tornado.testing import bind_unused_port
 
-from cgnd_web import handlers
+from cgnd_web import build, handlers
 from cgnd_web.app import make_app
 
 
@@ -59,6 +60,8 @@ def test_gene_page(fetch):
     assert b'spatial.svg?v=' in r.body  # versioned so browsers refetch after updates
     assert fetch('/gene/stmn2').headers['Location'] == '/search?q=stmn2'
     assert b'Spatial Gene Modules' in r.body and b'module_overlap.svg' in r.body and b'in no module' not in r.body
+    assert b'type="radio" name="sn_view" data-param="sn_view" value="heatmap" checked' in r.body
+    assert b'data-show="sn_view=strips" hidden' in r.body  # heatmaps first
     r = fetch('/gene/ENSG04')
     assert b'in no module' in r.body and b'module_overlap.svg' in r.body
 
@@ -68,12 +71,23 @@ def test_spatial_svg(fetch):
     assert r.headers['Content-Type'] == 'image/svg+xml' and b'<svg' in r.body
     assert fetch('/gene/ENSG01/spatial.svg?cmap=magma').code == 200
     assert fetch('/gene/ENSG01/spatial.svg?cmap=bogus').code == 400
-    for name in ['pca.svg', 'bulk.svg', 'sn_coarse.svg', 'sn_fine.svg?tissue=Spinal_Cord', 'sn_fine.svg?tissue=Hippocampus',
+    for name in ['pca.svg', 'bulk.svg', 'sn_coarse.svg', 'sn_fine.svg?tissue=Spinal_Cord',
+                 'sn_fine.svg?tissue=Hippocampus', 'sn_coarse_heatmap.svg?cmap=magma', 'sn_fine_heatmap.svg',
                  'module_overlap.svg']:
         assert b'<svg' in fetch(f'/gene/ENSG01/{name}').body, name
     assert fetch('/gene/ENSG01/sn_fine.svg?tissue=bogus').code == 400
     assert b'<svg' in fetch('/gene/ENSG04/module_overlap.svg').body  # in no module: nothing outlined
     assert fetch('/gene/NOPE/spatial.svg').code == 404
+
+
+def test_gene_pdf(fetch):
+    page = fetch('/gene/ENSG01').body
+    assert b'/gene/ENSG01/report.pdf?v=' in page and b'download="STMN2.pdf"' in page
+    r = fetch('/gene/ENSG01/report.pdf?cmap=magma')
+    assert r.code == 200 and r.body.startswith(b'%PDF') and r.headers['Content-Type'] == 'application/pdf'
+    assert r.headers['Content-Disposition'] == 'attachment; filename="STMN2.pdf"'
+    assert fetch('/gene/ENSG01/report.pdf?cmap=bogus').code == 400
+    assert fetch('/gene/NOPE/report.pdf').code == 404
 
 
 def test_modules_page_and_figures(fetch):
@@ -92,9 +106,95 @@ def test_modules_page_and_figures(fetch):
     assert (total('max_size=500'), total('source=all'), total('source=TF')) == (3, 4, 1)  # 'all' leaves out TF
     for q in ['overlap.svg?rows=bogus', f'enrichment.svg?module={lsc}:99', f'enrichment.svg?module={lsc}:x',
               'enrichment.svg?source=bogus', 'enrichment.svg?max_size=7', 'enrichment.svg?max_size=-1',
-              'enrichment.svg?n=7', 'enrichment.svg?offset=-1', f'enrichment.svg?module={lsc}:1&offset=4', 'enrichment.json?source=bogus',
+              'enrichment.svg?n=7', 'enrichment.svg?offset=-1', f'enrichment.svg?module={lsc}:1&offset=4',
+              'enrichment.json?source=bogus',
               'spatial.svg?cmap=bogus', f'spatial.svg?module={lsc}:0', 'sn.svg?cmap=bogus']:
         assert fetch(f'/modules/{q}').code == 400, q
+
+
+def test_metadata_page_and_figures(fetch):
+    r = fetch('/metadata')
+    assert r.code == 200 and b'<a href="/metadata" class="active">Transcriptomic Sample Metadata</a>' in r.body
+    assert b'<td class="n">1 (1)</td>' in r.body and b'data-param="tissue"' in r.body
+    assert b'data-param="groups" value="diagnosis" checked' in r.body and b'data-uses="tissue groups"' in r.body
+    assert b'<option value="mt_fraction">' in r.body and b'data-uses="tissue groups metric"' in r.body
+    assert b'data-show="tissue=Spinal_Cord" hidden' in r.body and b'spinal cord arrays' not in r.body
+    for q in ['spatial.svg', 'spatial.svg?tissue=Cortex_Motor&groups=combined', 'spatial_simple.svg?tissue=Spinal_Cord',
+              'sn_coarse.svg?tissue=Spinal_Cord',
+              'sn_fine.svg?tissue=Spinal_Cord&groups=diagnosis', 'sn_fine.svg?tissue=Hippocampus&groups=combined',
+              'spatial_donors.svg?tissue=Spinal_Cord&metric=proportion', 'sn_donors.svg?groups=combined&metric=n_spots',
+              'sn_donors.svg?tissue=Spinal_Cord']:
+        r = fetch(f'/metadata/{q}')
+        assert r.code == 200 and b'<svg' in r.body, q
+    assert fetch('/metadata/spatial.svg?tissue=bogus').code == 400
+    assert fetch('/metadata/spatial.svg?groups=bogus').code == 400
+    assert fetch('/metadata/sn_donors.svg?metric=bogus').code == 400
+    assert fetch('/metadata/sn_donors.svg?metric=age').code == 400
+    assert fetch('/metadata/bogus.svg').code == 404
+
+
+def test_summary_page_and_figures(fetch):
+    r = fetch('/summary')
+    assert r.code == 200 and b'<a href="/summary" class="active">Dataset Summary</a>' in r.body
+    assert f'Database version {build.DATA_VERSION}'.encode() in r.body
+    assert b'<h3>snRNA-seq</h3>' in r.body and b'<h3>Spatial transcriptomics</h3>' in r.body
+    assert b'<th class="n">Spots</th><th class="n">Control donors (arrays)</th>' in r.body
+    assert b'<th class="n">Nuclei</th><th class="n">Control donors</th>' in r.body
+    tags = re.sub(rb'>\s+<', b'><', r.body)
+    assert b'<th>All</th><th class="n">4</th><th class="n">2 (2)</th><th class="n">1 (2)</th>' in tags  # spatial
+    assert b'data-param="color"' in r.body and b'data-uses="color"' in r.body
+    assert b'<option value="all">All Cell Types</option><option value="Astrocyte">' in r.body
+    assert b'data-uses="color cell_type"' in r.body
+    for q in ['sn.svg', 'spatial.svg?color=tissue', 'spatial.svg?color=donor', 'sn.svg?color=type&cell_type=all',
+              'sn.svg?color=type&cell_type=Astrocyte', 'sn.svg?color=donor&cell_type=Microglia']:
+        r = fetch(f'/summary/{q}')
+        assert r.code == 200 and b'<svg' in r.body and b'data:image/png' in r.body, q
+    assert fetch('/summary/sn.svg?color=bogus').code == 400
+    assert fetch('/summary/sn.svg?cell_type=Doublet').code == 400  # no projection of its own
+    assert fetch('/summary/spatial.svg?cell_type=Astrocyte').code == 400
+    assert fetch('/summary/bogus.svg').code == 404
+
+
+def test_markers_page(fetch):
+    r = fetch('/markers')
+    assert r.code == 200 and b'<a href="/markers" class="active">Cell Type and Region Markers</a>' in r.body
+    assert b'<option value="Major cell types" data-genes="AQP4, GFAP' in r.body
+    assert b' selected>Major cell types' in r.body
+    r = fetch('/markers?genes=gfap,+stmn2+nope+DUP')  # no list: the typed genes
+    assert b'<option value="" selected>Custom' in r.body and b'Not found: NOPE' in r.body
+    assert b'DUP names 2 genes (ENSG02, ENSG03)' in r.body
+    assert b'/markers/sn_fine.svg?v=' in r.body and b'&amp;genes=ENSG04,ENSG01,ENSG02"' in r.body
+    assert b'data-uses="tissue cmap"' in r.body and b'data-param="scale"' not in r.body
+    assert b'href="/markers/report.pdf?v=' in r.body and b'genes=ENSG04,ENSG01,ENSG02&amp;list="' in r.body
+    r = fetch('/markers?list=&genes=')
+    assert r.code == 200 and b'No genes to plot' in r.body and b'.svg' not in r.body
+    assert b'ENSG01' not in fetch('/markers?list=Major+cell+types&genes=STMN2').body  # a preset list wins
+    assert fetch('/markers?list=bogus').code == 400
+
+
+def test_marker_figures(fetch):
+    for q in ['spatial.svg?genes=ENSG01', 'spatial.svg?genes=ENSG01,ENSG04&tissue=Cortex_Frontal_BA44',
+              'sn_coarse.svg?genes=ENSG01&cmap=magma', 'sn_fine.svg?genes=ENSG02,ENSG03&tissue=Hippocampus']:
+        r = fetch(f'/markers/{q}')
+        assert r.code == 200 and b'<svg' in r.body, q
+    too_many = ','.join(['ENSG01'] * 50 + ['ENSG04'] * 51)  # repeats count once
+    assert fetch(f'/markers/spatial.svg?genes={too_many}').code == 200
+    for q in ['spatial.svg', 'spatial.svg?genes=', 'spatial.svg?genes=STMN2', 'spatial.svg?genes=ENSG01,NOPE',
+              'spatial.svg?genes=ENSG01&tissue=bogus',
+              'spatial.svg?genes=ENSG01&cmap=bogus', 'spatial.svg?genes=%ff',
+              'spatial.svg?genes=' + ','.join(f'ENSG{i}' for i in range(101))]:
+        assert fetch(f'/markers/{q}').code == 400, q
+    assert fetch('/markers/bogus.svg?genes=ENSG01').code == 404
+
+
+def test_marker_pdf(fetch):
+    r = fetch('/markers/report.pdf?genes=ENSG01,ENSG04&list=Major+cell+types&tissue=Cortex_Motor&cmap=magma')
+    assert r.code == 200 and r.body.startswith(b'%PDF') and r.headers['Content-Type'] == 'application/pdf'
+    assert r.headers['Content-Disposition'] == 'attachment; filename="CGND_markers_Major_cell_types_Cortex_Motor.pdf"'
+    assert 'custom' in fetch('/markers/report.pdf?genes=ENSG01&list=').headers['Content-Disposition']
+    for q in ['genes=NOPE', 'genes=ENSG01&list=bogus', 'genes=ENSG01&tissue=bogus', 'genes=ENSG01&cmap=bogus']:
+        assert fetch(f'/markers/report.pdf?{q}').code == 400, q
+    assert b'report.pdf' not in fetch('/markers?list=&genes=').body  # no genes, no button
 
 
 def test_suggest_api(fetch):
@@ -105,7 +205,8 @@ def test_hostile_arguments_get_a_clean_400(fetch):
     lsc = 'Barretto_LSC_Spatial_Module'
     for q in ['/modules/enrichment.svg?offset=%C2%B2',  # '²': isdigit() but not int()
               '/modules/enrichment.svg?offset=99999999999999999999999',  # past SQLite integers
-              f'/modules/enrichment.svg?module={lsc}:99999999999999999999999', f'/modules/spatial.svg?module={lsc}:%C2%B2',
+              f'/modules/enrichment.svg?module={lsc}:99999999999999999999999',
+              f'/modules/spatial.svg?module={lsc}:%C2%B2',
               '/modules/enrichment.svg?n=%C2%B2', '/modules/enrichment.svg?max_size=1e3',
               '/search?q=%ff', '/gene/ENSG01/spatial.svg?tissue=%ff']:  # invalid UTF-8
         r = fetch(q)
@@ -133,3 +234,11 @@ def test_busy_plotter_refuses_figures(fetch, monkeypatch):
     monkeypatch.setattr(handlers, 'MAX_QUEUED', 0)
     assert fetch('/gene/ENSG01/spatial.svg').code == 503
     assert fetch('/gene/ENSG01').code == 200  # pages still served
+
+
+def test_header_tabs_in_order(fetch):
+    body = fetch('/').body.decode()
+    titles = ['Gene Expression', 'Dataset Summary', 'Transcriptomic Sample Metadata', 'Cell Type and Region Markers',
+              'Spatial Gene Expression Modules']
+    positions = [body.index(f'>{t}</a>') for t in titles]
+    assert positions == sorted(positions)

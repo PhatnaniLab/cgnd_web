@@ -8,18 +8,22 @@ from pathlib import Path
 import tornado.web
 
 from .handlers import NotFoundHandler, StaticHandler
-from .handlers.gene import FIGURES, FigureHandler, GeneHandler
+from .handlers.gene import FIGURES, FigureHandler, GeneHandler, ReportHandler
 from .handlers.home import HomeHandler
+from .handlers.markers import FIGURES as MARKER_FIGURES, MarkerFigureHandler, MarkerReportHandler, MarkersHandler
+from .handlers.metadata import DONOR_FIGURES, FIGURES as METADATA_FIGURES, MetadataFigureHandler, MetadataHandler
 from .handlers.modules import EnrichmentHandler, ModuleScoresHandler, ModulesHandler, OverlapHandler
 from .handlers.search import GeneSearchHandler, SearchHandler, SuggestHandler
+from .handlers.summary import FIGURES as SUMMARY_FIGURES, ProjectionHandler, SummaryHandler
 from .store import Store
 
 HERE = Path(__file__).parent
 
 
 def figure_version(db):
-    """Changes whenever the plotting code or the database does, so browsers drop cached figures."""
-    stamp = (HERE / 'plots.py').read_bytes() + str(Path(db).stat().st_mtime_ns).encode()
+    """Changes whenever the plotting code or the database does, so browsers drop cached figures and PDFs."""
+    code = (HERE / 'plots.py').read_bytes() + (HERE / 'report.py').read_bytes()
+    stamp = code + str(Path(db).stat().st_mtime_ns).encode()
     return hashlib.sha1(stamp).hexdigest()[:8]
 
 
@@ -31,10 +35,18 @@ def make_app(db, debug=False):
         (r'/api/suggest', SuggestHandler),
         (r'/gene/([^/]+)', GeneHandler),
         (rf'/gene/([^/]+)/({"|".join(FIGURES)})\.svg', FigureHandler),
+        (r'/gene/([^/]+)/report\.pdf', ReportHandler),
+        (r'/markers', MarkersHandler),
+        (rf'/markers/({"|".join(MARKER_FIGURES)})\.svg', MarkerFigureHandler),
+        (r'/markers/report\.pdf', MarkerReportHandler),
         (r'/modules', ModulesHandler),
         (r'/modules/overlap\.svg', OverlapHandler),
         (r'/modules/enrichment\.(svg|json)', EnrichmentHandler),
         (r'/modules/(spatial|sn)\.svg', ModuleScoresHandler),
+        (r'/metadata', MetadataHandler),
+        (rf'/metadata/({"|".join([*METADATA_FIGURES, *DONOR_FIGURES])})\.svg', MetadataFigureHandler),
+        (r'/summary', SummaryHandler),
+        (rf'/summary/({"|".join(SUMMARY_FIGURES)})\.svg', ProjectionHandler),
     ], template_path=HERE / 'templates', static_path=HERE / 'static',
         static_handler_class=StaticHandler, store=Store(db),
         figure_version=figure_version(db), default_handler_class=NotFoundHandler,

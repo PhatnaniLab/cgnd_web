@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Transcriptomic Sample Metadata · CGND{% end %}
+{% block body %}
+<h1>Transcriptomic Sample Metadata</h1>
+<p class="note">Quality metrics of every spatial array and snRNA-seq library. Diagnoses are grouped as in the expression
+  data: ALSci includes ALS-FTD, and ALS includes other ALS spectrum MND.</p>
+<table class="modules">
+  <tr><th></th><th class="group" colspan="{{ len(groups) }}">Spatial: arrays (subjects)</th>
+    <th class="group" colspan="{{ len(groups) }}">snRNA-seq: libraries (subjects)</th></tr>
+  <tr><th>Tissue</th>{% for _ in range(2) %}{% for g in groups %}<th class="n">{{ g }}</th>{% end %}{% end %}</tr>
+  {% for t, name in tissues.items() %}
+  <tr><td>{{ name }}</td>{% for dataset in ['spatial', 'sn'] %}{% for g in groups %}
+    {% set c = counts.get((dataset, t, g)) %}<td class="n">{{ f'{c[0]} ({c[1]})' if c else '–' }}</td>{% end %}{% end %}</tr>
+  {% end %}
+</table>
+{% set fig = lambda name: f'/metadata/{name}.svg?v={version}' %}
+
+<label class="note">Tissue
+  <select data-param="tissue">{% for t, name in tissues.items() %}<option value="{{ t }}">{{ name }}</option>{% end %}</select>
+</label>
+<div class="note radios" role="radiogroup" aria-label="Diagnoses">Diagnoses
+  {% for i, (v, name) in enumerate(views.items()) %}<label><input type="radio" name="groups" data-param="groups" value="{{ v }}"{{ ' checked' if i == 0 else '' }}> {{ name }}</label>
+  {% end %}
+</div>
+
+<section>
+  <h2>Spatial transcriptomics</h2>
+  <p class="note">A dot per array and region (an array's slides pooled): mean counts per spot, spots in the region,
+    the region's proportion of the array's spots, and mean mitochondrial fraction per spot. Black ticks: medians.
+    n: arrays. All but mitochondrial fraction on log scales. Pia and meninges are left out (but count towards the
+    proportions).</p>
+  <div data-show="tissue=Spinal_Cord" hidden>
+    <h3>Simplified regions</h3>
+    <img class="figure" loading="lazy" data-src="{{ fig('spatial_simple') }}" data-uses="tissue groups" alt="Spinal cord array metrics per simplified region">
+    <h3>Detailed regions</h3>
+  </div>
+  <img class="figure" loading="lazy" data-src="{{ fig('spatial') }}" data-uses="tissue groups" alt="Spatial array metrics per region">
+</section>
+
+<section>
+  <h2>snRNA-seq</h2>
+  <p class="note">A dot per library and cell type or subtype: mean counts per nucleus, nuclei, the cell type's
+    proportion of the library's nuclei (all of them, doublets and low-quality included), and mean mitochondrial
+    fraction per nucleus. Black ticks: medians. n: libraries. All but mitochondrial fraction on log scales. Doublet and
+    low-quality nuclei, left out of the expression data, are shown last; heat-shock subtypes are left out, as on
+    the gene pages (cell types include them). Inhibitory neurons are left out of the spinal cord figures, and
+    granule cells (GC) out of every tissue but the hippocampus (both still count towards the proportions).</p>
+  <h3>Cell types</h3>
+  <img class="figure" loading="lazy" data-src="{{ fig('sn_coarse') }}" data-uses="tissue groups" alt="snRNA-seq library metrics per cell type">
+  <h3>Cell subtypes</h3>
+  <img class="figure" loading="lazy" data-src="{{ fig('sn_fine') }}" data-uses="tissue groups" alt="snRNA-seq library metrics per cell subtype">
+</section>
+
+<section>
+  <h2>Donor metadata</h2>
+  <p class="note">A QC metric against the donors' age at death and post-mortem interval (PMI), and between female and
+    male donors, per region (spatial) or cell type (snRNA-seq). A dot per donor: their mean over their arrays or
+    libraries in the tissue. Lines: least-squares fit, with Pearson r; between sexes: medians, Welch's t-test.
+    Counts, spots / nuclei and proportions are drawn, fitted and tested on log scales. Donors with no recorded
+    age or PMI are left out of that column. Hidden regions and cell types as above.</p>
+  <label class="note">Metric
+    <select data-param="metric">{% for m, name in metrics.items() %}<option value="{{ m }}">{{ name }}</option>{% end %}</select>
+  </label>
+  <h3>Spatial</h3>
+  <img class="figure" loading="lazy" data-src="{{ fig('spatial_donors') }}" data-uses="tissue groups metric" alt="Spatial array metrics against donor traits">
+  <h3>snRNA-seq cell types</h3>
+  <img class="figure" loading="lazy" data-src="{{ fig('sn_donors') }}" data-uses="tissue groups metric" alt="snRNA-seq library metrics against donor traits">
+</section>
+{% end %}
+{% block scripts %}
+<script src="{{ static_url('js/figures.js') }}"></script>
+{% end %}

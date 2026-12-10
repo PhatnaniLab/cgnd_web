@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Dataset Summary · CGND{% end %}
+{% block body %}
+<h1>Dataset Summary</h1>
+<p class="note">Database version {{ data_version }}</p>
+<div class="tables">
+  {% for title, points, unit, rows in tables %}
+  <div>
+    <h3>{{ title }}</h3>
+    <table class="modules">
+      <tr><th>Tissue</th><th class="n">{{ points }}</th><th class="n">Control {{ unit }}</th><th class="n">ALS {{ unit }}</th></tr>
+      {% for row in rows[:-1] %}
+      <tr><td>{{ row[0] }}</td>{% for cell in row[1:] %}<td class="n">{{ cell }}</td>{% end %}</tr>
+      {% end %}
+      <tr><th>{{ rows[-1][0] }}</th>{% for cell in rows[-1][1:] %}<th class="n">{{ cell }}</th>{% end %}</tr>
+    </table>
+  </div>
+  {% end %}
+</div>
+<p class="note">Diagnoses are grouped as in the expression data: ALS includes ALSci (with ALS-FTD) and other ALS
+  spectrum MND. Arrays: a tissue's array, its slides pooled, as on the sample metadata page.</p>
+{% set fig = lambda name: f'/summary/{name}.svg?v={version}' %}
+
+<label class="note">Colour by
+  <select data-param="color">{% for c, name in colorings.items() %}<option value="{{ c }}">{{ name }}</option>{% end %}</select>
+</label>
+<p class="note" data-show="color=donor" hidden>A colour per donor: too many to name, and similar colours recur.</p>
+
+<section>
+  <h2>snRNA-seq</h2>
+  <p class="note">UMAP and the first two principal components of every nucleus, doublets and low-quality nuclei left
+    out; or of one cell type's nuclei in a projection of their own, where 'Cell type / region' colours its
+    subtypes.</p>
+  <label class="note">Cell type
+    <select data-param="cell_type">{% for t, name in cell_types.items() %}<option value="{{ t }}">{{ name }}</option>{% end %}</select>
+  </label>
+  <img class="figure" loading="lazy" data-src="{{ fig('sn') }}" data-uses="color cell_type" alt="snRNA-seq nuclei: UMAP and PCA">
+</section>
+
+<section>
+  <h2>Spatial transcriptomics</h2>
+  <p class="note">UMAP and the first two principal components of every spot. Spinal cord regions are pooled into
+    four broad ones (edge, white matter, grey matter, central canal). Spots in no annotated region are left
+    out.</p>
+  <img class="figure" loading="lazy" data-src="{{ fig('spatial') }}" data-uses="color" alt="Spatial spots: UMAP and PCA">
+</section>
+{% end %}
+{% block scripts %}
+<script src="{{ static_url('js/figures.js') }}"></script>
+{% end %}

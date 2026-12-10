@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Cell Type and Region Markers · CGND{% end %}
+{% block body %}
+{% set pdf = f'/markers/report.pdf?v={version}&genes={",".join(genes)}&list={url_escape(name)}' %}
+<div class="title">
+  <h1>Cell Type and Region Markers</h1>
+  {% if genes %}<a class="button" href="{{ pdf }}" data-src="{{ pdf }}" data-uses="tissue cmap" download
+     title="The three dot plots for the chosen tissue as a PDF">PDF</a>{% end %}
+</div>
+<p class="note">{{ notes['about'] }} Choose a gene list, or enter your own: symbols or Ensembl IDs, separated by commas
+  or spaces (at most {{ limit }}).</p>
+
+<form class="markers" action="/markers">
+  <label class="note">Gene list
+    <select name="list" id="gene-list">
+      {% for n, g in lists.items() %}<option value="{{ n }}" data-genes="{{ g }}"{{ ' selected' if n == name else '' }}>{{ n }}</option>
+      {% end %}<option value=""{{ ' selected' if not name else '' }}>Custom</option>
+    </select>
+  </label>
+  <textarea name="genes" id="genes" rows="3" aria-label="Genes" placeholder="e.g. GFAP, AQP4, SNAP25"
+            spellcheck="false">{{ text.strip() }}</textarea>
+  <button class="button">Plot</button>
+</form>
+{% if missing %}<p class="note warn">Not found: {{ ', '.join(missing) }}</p>{% end %}
+{% for n, ids in ambiguous.items() %}<p class="note warn">{{ n }} names {{ len(ids) }} genes ({{ ', '.join(ids) }}):
+  showing {{ ids[0] }}. Enter an Ensembl ID for another.</p>{% end %}
+{% if cut %}<p class="note warn">Only the first {{ limit }} genes are plotted.</p>{% end %}
+
+{% if genes %}
+{% set fig = lambda name: f'/markers/{name}.svg?v={version}&genes={",".join(genes)}' %}
+<label class="note">Tissue
+  <select data-param="tissue">{% for t, n in tissues.items() %}<option value="{{ t }}">{{ n }}</option>{% end %}</select>
+</label>
+<label class="note">Colour map
+  <select data-param="cmap">{% for c in cmaps %}<option{{ ' selected' if c == cmap else '' }}>{{ c }}</option>{% end %}</select>
+</label>
+
+<section>
+  <h2>Spatial regions</h2>
+  <p class="note">{{ notes['spatial'] }}</p>
+  <img class="figure" loading="lazy" data-src="{{ fig('spatial') }}" data-uses="tissue cmap" alt="Gene expression per spatial region">
+</section>
+
+<section>
+  <h2>snRNA-seq cell types</h2>
+  <p class="note">{{ notes['sn_coarse'] }}</p>
+  <img class="figure" loading="lazy" data-src="{{ fig('sn_coarse') }}" data-uses="tissue cmap" alt="Gene expression per cell type">
+  <h2>snRNA-seq cell subtypes</h2>
+  <p class="note">{{ notes['sn_fine'] }}</p>
+  <img class="figure" loading="lazy" data-src="{{ fig('sn_fine') }}" data-uses="tissue cmap" alt="Gene expression per cell subtype">
+</section>
+{% else %}
+<p>No genes to plot.</p>
+{% end %}
+{% end %}
+{% block scripts %}
+<script src="{{ static_url('js/figures.js') }}"></script>
+<script src="{{ static_url('js/markers.js') }}"></script>
+{% end %}

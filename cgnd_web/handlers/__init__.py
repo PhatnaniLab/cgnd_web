@@ -52,16 +52,20 @@ class BaseHandler(tornado.web.RequestHandler):
         # Never a traceback, even with --debug: the page shows only the status and its reason.
         self.render('error.html', status=status_code, reason=self._reason)
 
-    async def write_svg(self, draw, *args):
-        """Draw a figure in the plotter thread and send it, cached for a day (pages version figure URLs)."""
+    async def plot(self, draw, *args):
+        """draw(*args), run in the plotter thread."""
         global queued
         if queued >= MAX_QUEUED:
             raise HTTPError(503, reason='Busy drawing figures: please reload in a moment')
         queued += 1
         try:
-            svg = await IOLoop.current().run_in_executor(PLOTTER, draw, *args)
+            return await IOLoop.current().run_in_executor(PLOTTER, draw, *args)
         finally:
             queued -= 1
+
+    async def write_svg(self, draw, *args):
+        """Draw a figure in the plotter thread and send it, cached for a day (pages version figure URLs)."""
+        svg = await self.plot(draw, *args)
         self.set_header('Content-Type', 'image/svg+xml')
         self.set_header('Content-Security-Policy', SVG_POLICY)
         self.set_header('Cache-Control', 'public, max-age=86400')

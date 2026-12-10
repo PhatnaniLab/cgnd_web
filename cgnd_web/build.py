@@ -12,8 +12,10 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from .store import MATRICES, matrix_path
+from .store import ALL, COLORINGS, DOTS, MATRICES, PROJECTIONS, matrix_path
 
+# The data's version, shown on the Dataset Summary page: change it whenever the database is rebuilt from new data
+DATA_VERSION = 'v1 (2026-12)'
 SPATIAL = 'expression/PHA_ALL_SPATIAL_BULK.h5ad'
 BULK = 'expression/PHA_RNASEQ_2020A.h5ad'
 SN = 'expression/PHA_ALL_2026_03_16_BULK.h5ad'  # snRNA-seq pseudobulk per subject, tissue and cell subtype
@@ -26,11 +28,47 @@ SCORES = {'spatial': ('modules/AGGREGATE_MODULE_SCORES.h5ad', 'AAR', SPATIAL),
 # Spatial score tissue names -> expression names (the snRNA ones already match)
 SCORE_TISSUES = {'Motor_Cortex': 'Cortex_Motor'}
 MIN_N = 3  # subjects in each group for a t-test
+# Quality metrics per spatial array and region (an array's slides pooled) and per snRNA-seq library and cell subtype:
+# mean counts per spot (nucleus), spots (nuclei) and mean mitochondrial fraction per spot (nucleus). Build adds
+# 'proportion': the share of its array's (library's) spots (nuclei), out of every region (cell subtype) it has.
+ARRAYS = 'library_metadata/ARRAY_METADATA.tsv.gz'
+LIBRARIES = 'library_metadata/SNRNA_LIBRARY_METADATA.tsv.gz'
+# Spinal cord arrays again, in 4 broader regions (column AAR_SIMPLE); the same arrays and spots
+SIMPLE_ARRAYS = 'library_metadata/SPINAL_SIMPLE_ARRAY_METADATA.tsv.gz'
+QC = ['n_counts', 'n_spots', 'mt_fraction']
+# Marker dot plots, every donor pooled: per tissue and region (frontal areas pooled) or cell (sub)type, X = mean
+# expression, layer 'nonzeros' = cells (spots) with any counts, of n_cells. store.DOTS name -> (file, row column)
+DOT_FILES = {'spatial': ('expression/SPATIAL_AAR_DOTPLOT.h5ad', 'AAR'),
+             'sn_coarse': ('expression/SNRNASEQ_CELL_TYPE_DOTPLOT.h5ad', 'Cell_Type'),
+             'sn_fine': ('expression/SNRNASEQ_CELL_SUBTYPE_DOTPLOT.h5ad', 'Cell_Subtype')}
+# 2D projections of every nucleus and spot, store.PROJECTIONS name -> projection()'s arguments: file, UMAP and PCA
+# obsm keys, uns key of the PCA's variance, obs columns of the cell type / region and of the subtype (spatial: the
+# region again), whether each cell type has its own projection (CELL_TYPE_PROJECTIONS), and the expression file
+# whose obs give the diagnosis (and spot tissues) by `key`, as for the expression data. snRNA-seq uses the 'clean'
+# projections, which leave out doublets and low-quality nuclei (NaN there).
+PROJECTION_FILES = {
+    'sn': dict(path='projections/PHA_PROJECTIONS_ONLY.h5ad', umap='clean_umap', pca='clean_pca', variance='clean_pca',
+               unit='Cell_Type', subunit='Cell_Subtype', by_cell_type=True, expression=SN, key='Subject ID'),
+    'spatial': dict(path='projections/PHA_SPATIAL_PROJECTIONS_ONLY.h5ad', umap='X_umap', pca='X_pca', variance='pca',
+                    unit='AAR', subunit='AAR', by_cell_type=False, expression=SPATIAL, key='Internal tissue ID')}
+# snRNA-seq cell type -> prefix of its own projection (obsm {p}_umap, {p}_pca; uns {p}_pca), which covers exactly
+# that type's nuclei
+CELL_TYPE_PROJECTIONS = {'Astrocyte': 'ast', 'Endothelial': 'endo', 'Excitatory neuron': 'en',
+                         'Inhibitory neuron': 'in', 'Microglia': 'mig', 'Oligodendrocyte': 'od',
+                         'Oligodendrocyte Progenitor Cell': 'opc', 'Spinal neuron': 'sn'}
+# Spinal cord regions -> the four broader ones, as SIMPLE_ARRAYS pools them (spot totals match per array), so that
+# the projection colours cover every tissue's regions
+SPINAL_SIMPLE = {'Dors_Edge': 'Edge', 'Lat_Edge': 'Edge', 'Vent_Edge': 'Edge', 'Dors_Med_White': 'White_matter',
+                 'Med_Lat_White': 'White_matter', 'Vent_Lat_White': 'White_matter', 'Vent_Med_White': 'White_matter',
+                 'Dors_Horn': 'Gray_matter', 'Vent_Horn': 'Gray_matter', 'Med_Grey': 'Gray_matter',
+                 'Cent_Can': 'Central_Canal'}
+DONOR = {'Sex': 'sex', 'Age at Death': 'age', 'PMI': 'pmi'}  # donor traits in the same files (age, PMI may be blank)
 GENERIC_TERMS = 'modules/filter_ontologies.py'  # FILTER_ONTOLOGIES: broad GO terms left out of enrichment
 # Bulk Sample Source -> DESeq tissue; other sources only appear in the PCA
 BULK_TISSUES = {
     'Cerebellum': 'Cerebellum',
-    'Frontal_Cortex': 'Frontal Cortex', 'Cortex_Frontal_BA44': 'Frontal Cortex', 'Cortex_Frontal_BA46': 'Frontal Cortex',
+    'Frontal_Cortex': 'Frontal Cortex', 'Cortex_Frontal_BA44': 'Frontal Cortex',
+    'Cortex_Frontal_BA46': 'Frontal Cortex',
     'Cortex_Motor_BA4': 'Motor Cortex', 'Cortex_Motor_Lateral': 'Motor Cortex', 'Cortex_Motor_Medial': 'Motor Cortex',
     'Spinal_Cord_Cervical': 'Spinal Cord', 'Spinal_Cord_Lumbar': 'Spinal Cord', 'Spinal_Cord_Thoracic': 'Spinal Cord',
     'Spinal_Cord_Unspecified': 'Spinal Cord',
@@ -54,7 +92,8 @@ CREATE INDEX de_gene ON de(gene, dataset);
 CREATE INDEX modules_gene ON modules(gene);
 CREATE INDEX enrichment_module ON enrichment(cls, module, source, p_value);
 CREATE INDEX module_stats_module ON module_stats(dataset, cls, module);
-""" + ''.join(f'CREATE UNIQUE INDEX {m}_genes_gene ON {m}_genes(gene);\n' for m in MATRICES)
+""" + ''.join(f'CREATE UNIQUE INDEX {m}_genes_gene ON {m}_genes(gene);\n'
+             for m in [*MATRICES, *(f'dots_{d}' for d in DOTS)])
 
 
 def spatial_means(path, block=256):
@@ -124,6 +163,122 @@ def sn(path, block=256):
                              'grp': d.Diagnosis.astype(str).to_numpy(), 'cell': d[cell].astype(str).to_numpy(),
                              'cell_type': d.Cell_Type.astype(str).to_numpy()})
     return {'sn_coarse': (coarse, table(keys, 'Cell_Type')), 'sn_fine': (fine, table(o, 'Cell_Subtype'))}
+
+
+def dots(path, unit):
+    """A dot plot file as a genes x rows x (mean, fraction of cells with any counts) float32 array, so one gene is
+    one contiguous block, and its row table: tissue, the unit (region; or cell and cell_type) and cells (n)."""
+    a = ad.read_h5ad(path)  # small: a row per tissue and unit
+    o = a.obs
+    fraction = np.asarray(a.layers['nonzeros']) / o.n_cells.to_numpy()[:, None]
+    matrix = np.stack([np.asarray(a.X).T, fraction.T], axis=-1).astype(np.float32)
+    rows = pd.DataFrame({'idx': range(a.n_obs), 'tissue': o.Tissue.astype(str).to_numpy()})
+    if unit == 'AAR':
+        rows['region'] = o.AAR.astype(str).to_numpy()
+    else:
+        rows['cell'], rows['cell_type'] = o[unit].astype(str).to_numpy(), o.Cell_Type.astype(str).to_numpy()
+    return matrix, rows.assign(n=o.n_cells.to_numpy())
+
+
+def array_metadata(path, spatial, region='AAR'):
+    """Spatial QC per array and region (column `region`), with donor traits, and tissue and diagnosis as in the
+    spatial expression file (joined by Internal tissue ID): its names are the site's, and it folds ALS-FTD into ALSci
+    and other MND into ALS."""
+    d = pd.read_csv(path, sep='\t')
+    obs = ad.read_h5ad(spatial, backed='r').obs.groupby('Internal tissue ID', observed=True)[['Tissue', 'Diagnosis']]
+    d = d.join(obs.first().astype(str).set_axis(['tissue', 'grp'], axis=1), on='Internal tissue ID')
+    d = pd.DataFrame({'sample': d['Internal tissue ID'] + ' ' + d.Array, 'subject': d['Subject ID'],
+                      'tissue': d.tissue, 'grp': d.grp, 'region': d[region], **d[QC],
+                      **d[list(DONOR)].rename(columns=DONOR)})
+    return d.assign(proportion=proportion(d))
+
+
+def library_metadata(path, sn):
+    """snRNA-seq QC, with donor traits, per library and cell subtype (sn_fine) and per library and cell type
+    (sn_coarse: subtypes pooled, nuclei summed and means weighted by nuclei), with each subject's diagnosis from the
+    pseudobulk file as for
+    expression. Unlike the pseudobulk, the libraries also hold doublet and low-quality nuclei."""
+    d = pd.read_csv(path, sep='\t')
+    diagnosis = ad.read_h5ad(sn, backed='r').obs.groupby('Subject ID', observed=True).Diagnosis.first().astype(str)
+    fine = pd.DataFrame({'sample': d.library_name, 'subject': d['Subject ID'], 'tissue': d.Tissue,
+                         'grp': d['Subject ID'].map(diagnosis), 'cell': d.Cell_Subtype, 'cell_type': d.Cell_Type,
+                         **d[QC], **d[list(DONOR)].rename(columns=DONOR)})
+    fine['proportion'] = proportion(fine)
+    means = ['n_counts', 'mt_fraction']
+    coarse = (fine.assign(**{c: fine[c] * fine.n_spots for c in means})
+              .groupby(['sample', 'subject', 'tissue', 'grp', *DONOR.values(), 'cell_type'], dropna=False)
+              [[*QC, 'proportion']].sum().reset_index())
+    coarse[means] = coarse[means].div(coarse.n_spots, axis=0)
+    return {'sn_coarse': coarse.assign(cell=coarse.cell_type)[fine.columns], 'sn_fine': fine}
+
+
+def proportion(d):
+    """Each row's share of its sample's spots (nuclei)."""
+    return d.n_spots / d.groupby('sample').n_spots.transform('sum')
+
+
+def projection(path, umap, pca, variance, unit, subunit, by_cell_type, expression, key):
+    """One dataset's UMAP and PCA, a point per nucleus or spot: coordinates (float32: UMAP 1, UMAP 2, PC1, PC2; with
+    by_cell_type, then the same in the nucleus's own cell type projection), codes (int16, store.COLORINGS) into
+    labels (color, code, label), PCA variance ratios per subset ('all' or a cell type), and per tissue and over all
+    (store.ALL) the projection_counts.
+
+    Points are shuffled so that, drawn in order, no group is always on top. Spots in no region are left out (user
+    choice). Diagnoses come from the expression obs by `key`, as the expression data group them; so do spot
+    tissues, as for the array metadata (the projection file's Tissue Type names the frontal areas inconsistently).
+    Arrays are as in the array metadata: a tissue's array (A-D), its slides pooled."""
+    a = ad.read_h5ad(path, backed='r')
+    xy = np.hstack([np.asarray(a.obsm[umap]), np.asarray(a.obsm[pca])[:, :2]]).astype(np.float32)
+    keep = ~np.isnan(xy).any(axis=1) & a.obs[unit].notna().to_numpy()
+    o, xy = a.obs[keep], xy[keep]
+    ratios = [('all', a.uns[variance]['variance_ratio'][:2])]
+    info = ad.read_h5ad(expression, backed='r').obs.groupby(key, observed=True)[['Tissue', 'Diagnosis']].first()
+    ids = o[key].astype(str)
+    if unit == 'AAR':
+        tissue = ids.map(info.Tissue.astype(str))
+        kind = sub = o.AAR.astype(str).replace(SPINAL_SIMPLE)
+    else:
+        tissue, kind, sub = o.Tissue.astype(str), o[unit].astype(str), o[subunit].astype(str)
+    if by_cell_type:
+        own = np.full_like(xy, np.nan)
+        for cell_type, prefix in CELL_TYPE_PROJECTIONS.items():
+            rows = (kind == cell_type).to_numpy()
+            if rows.any():
+                own[rows] = np.hstack([np.asarray(a.obsm[f'{prefix}_umap'])[keep][rows],
+                                       np.asarray(a.obsm[f'{prefix}_pca'])[keep][rows, :2]])
+                ratios.append((cell_type, a.uns[f'{prefix}_pca']['variance_ratio'][:2]))
+        if np.isnan(own).any():
+            raise ValueError(f'{path}: nuclei with no projection of their own cell type')
+        xy = np.hstack([xy, own])
+    groups = pd.DataFrame({'type': kind.to_numpy(), 'subtype': sub.to_numpy(), 'tissue': tissue.to_numpy(),
+                           'donor': o['Subject ID'].astype(str).to_numpy(),
+                           'diagnosis': ids.map(info.Diagnosis.astype(str)).to_numpy()})
+    if unit == 'AAR':
+        groups['array'] = (o['Internal tissue ID'].astype(str) + ' ' + o.Array.astype(str)).to_numpy()
+    if groups.isna().any(axis=None):
+        raise ValueError(f'{path}: points with no tissue or diagnosis')
+    order = np.random.default_rng(0).permutation(len(groups))
+    groups = groups.iloc[order]
+    cats = {c: pd.Categorical(groups[c]) for c in COLORINGS}  # the codes' columns, in the store's order
+    codes = np.stack([v.codes for v in cats.values()], axis=1).astype(np.int16)
+    labels = pd.concat(pd.DataFrame({'color': c, 'code': range(len(v.categories)), 'label': v.categories})
+                       for c, v in cats.items())
+    variances = pd.DataFrame([(subset, pc, r) for subset, rs in ratios for pc, r in zip([1, 2], rs)],
+                             columns=['subset', 'pc', 'variance_ratio'])
+    counts = pd.concat([projection_counts(d).assign(tissue=t) for t, d in [(ALL, groups), *groups.groupby('tissue')]])
+    return xy[order], codes, labels, variances, counts
+
+
+def projection_counts(groups):
+    """A one-row table: points, and Control and ALS donors (ALSci included: a subset of ALS) and, if there are
+    arrays, their arrays."""
+    count = {'n': len(groups)}
+    for name, diagnoses in [('control', ['Control']), ('als', ['ALS', 'ALSci'])]:
+        d = groups[groups.diagnosis.isin(diagnoses)]
+        count[name] = d.donor.nunique()
+        if 'array' in groups:
+            count[f'{name}_arrays'] = d.array.nunique()
+    return pd.DataFrame([count])
 
 
 def gene_rows(path):
@@ -209,15 +364,22 @@ def build(raw, db, block=256):
     scores = pd.concat(module_stats(module_scores(raw / f, unit, raw / meta)).assign(dataset=name)
                        for name, (f, unit, meta) in SCORES.items())
     print(f'module stats: {scores.groupby("dataset").p.count().to_dict()} tests')
+    metadata = {'spatial': array_metadata(raw / ARRAYS, raw / SPATIAL),
+                'spatial_simple': array_metadata(raw / SIMPLE_ARRAYS, raw / SPATIAL, 'AAR_SIMPLE'),
+                **library_metadata(raw / LIBRARIES, raw / SN)}
+    print(f'sample metadata: {({m: len(d) for m, d in metadata.items()})} rows')
 
-    # Each per-sample matrix goes to a temp file now, to free its memory, and into place with the database.
+    # Each array goes to a temp file now, to free its memory, and into place with the database.
     db.parent.mkdir(parents=True, exist_ok=True)
     tables, moves = [], []
 
-    def save(name, matrix, samples_, source):
+    def stage(name, array):
         tmp = matrix_path(db, name).with_suffix('.tmp.npy')
-        np.save(tmp, matrix)
+        np.save(tmp, array)
         moves.append((tmp, matrix_path(db, name)))
+
+    def save(name, matrix, samples_, source):
+        stage(name, matrix)
         rows, symbols = gene_rows(raw / source)
         tables.extend([(f'{name}_samples', samples_), (f'{name}_genes', rows)])
         names.append(symbols)
@@ -227,7 +389,20 @@ def build(raw, db, block=256):
     save('bulk', matrix, bulk_samples, BULK)
     for name, (matrix, samples_) in sn(raw / SN, block).items():
         save(name, matrix, samples_, SN)
+    for name in DOTS:
+        path, unit = DOT_FILES[name]
+        save(f'dots_{name}', *dots(raw / path, unit), path)
     del matrix
+    projection_tables = {'labels': [], 'variance': [], 'counts': []}
+    for name in PROJECTIONS:
+        f = PROJECTION_FILES[name]
+        xy, codes, labels, variance, counts = projection(
+            **{**f, 'path': raw / f['path'], 'expression': raw / f['expression']})
+        stage(f'projection_{name}', xy)
+        stage(f'projection_{name}_codes', codes)
+        for table, d in [('labels', labels), ('variance', variance), ('counts', counts)]:
+            projection_tables[table].append(d.assign(dataset=name))
+        print(f'projection {name}: {len(xy):,} points')
 
     bf = pd.concat(pd.read_csv(raw / f, sep='\t') for f in BAYES)
     names.append(bf[['gene_id', 'common_name']].set_axis(['gene', 'symbol'], axis=1))
@@ -249,9 +424,12 @@ def build(raw, db, block=256):
     tmp = db.with_suffix('.tmp')
     tmp.unlink(missing_ok=True)
     con = sqlite3.connect(tmp)
-    for table, df in [('genes', genes), ('spatial', spatial), ('samples', samples), ('bf', bf), ('de', pd.concat(de)),
-                      ('bulk_pca', bulk_pca), ('modules', module_genes),
-                      ('enrichment', terms), ('module_stats', scores), *tables]:
+    about = pd.DataFrame({'data_version': [DATA_VERSION]})
+    for table, df in [('about', about), ('genes', genes), ('spatial', spatial), ('samples', samples), ('bf', bf),
+                      ('de', pd.concat(de)), ('bulk_pca', bulk_pca), ('modules', module_genes),
+                      ('enrichment', terms), ('module_stats', scores), *tables,
+                      *((f'{m}_metadata', d) for m, d in metadata.items()),
+                      *((f'projection_{t}', pd.concat(d)) for t, d in projection_tables.items())]:
         df.to_sql(table, con, index=False)
     con.executescript(INDEXES)
     con.close()

@@ -9,6 +9,10 @@ header nav a.active { color: #fff; font-weight: 600; background: #36414f; border
 .search { display: flex; gap: .5rem; margin: 1rem 0; }
 .search input { width: 18rem; padding: .35rem .5rem; font: inherit; }
 main { max-width: 64rem; padding: 1rem 2rem 3rem; }
+.title { display: flex; align-items: center; gap: 1.5rem; }
+.button { padding: .3rem .9rem; border: 1px solid #ccc; border-radius: 4px; background: #f4f5f7; color: #222;
+  text-decoration: none; font-size: .9rem; font-weight: 600; }
+.button:hover { background: #e6e9ee; }
 h1 small, li small { color: #888; font-weight: normal; font-size: .6em; }
 h2 { margin-top: 2rem; }
 .note { color: #666; font-size: .9em; }
@@ -20,8 +24,16 @@ h2 { margin-top: 2rem; }
 .tabs a.active { color: #222; font-weight: 600; background: #fff; border-color: #ddd #ddd #fff; }
 table.modules { border-collapse: collapse; margin: .5rem 0 1rem; }
 table.modules th, table.modules td { padding: .2rem 1rem .2rem 0; text-align: left; border-bottom: 1px solid #eee; }
+table.modules .n { text-align: right; font-variant-numeric: tabular-nums; }
+table.modules th.group { border-bottom: 1px solid #ccc; text-align: center; }
 .markdown { max-width: 48rem; }
 .markdown table { border-collapse: collapse; }
 .markdown th, .markdown td { padding: .2rem 1rem .2rem 0; text-align: left; border-bottom: 1px solid #eee; }
 label.note { margin-right: 1rem; }
+.radios label { margin-left: .75rem; }
 .pager { display: flex; gap: 1rem; align-items: center; margin: .25rem 0 1rem; }
+.tables { display: flex; flex-wrap: wrap; gap: 0 3rem; }
+.tables h3 { margin-bottom: 0; }
+.markers { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: flex-start; margin: 1rem 0 .5rem; }
+.markers textarea { flex: 1 1 24rem; padding: .35rem .5rem; font: inherit; resize: vertical; }
+.warn { color: #a33; }

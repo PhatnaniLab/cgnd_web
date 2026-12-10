@@ -35,7 +35,8 @@ def test_enrichment_drops_generic_terms(tmp_path):
     generic = build.generic_terms(tmp_path / 'filter.py')
     assert generic == {'GO:0008150'}
     ONTOLOGY.to_csv(tmp_path / 'ontology.tsv', sep='\t')
-    assert build.enrichment(tmp_path / 'ontology.tsv', generic).term.tolist() == ['GO:1', 'GO:2', 'GO:3', 'REAC:1', 'TF:1']
+    terms = build.enrichment(tmp_path / 'ontology.tsv', generic).term.tolist()
+    assert terms == ['GO:1', 'GO:2', 'GO:3', 'REAC:1', 'TF:1']
     (tmp_path / 'filter.py').write_text('OTHER = []')
     with pytest.raises(ValueError):
         build.generic_terms(tmp_path / 'filter.py')
@@ -53,7 +54,8 @@ def test_module_stats_welch_and_bh():
     assert np.isnan(d.p['u', 'ALSci']) and d.l2fc['u', 'ALSci'] == pytest.approx(np.log2(0.85 / 0.3125))  # 2 < MIN_N
     assert np.isnan(d.p['u', 'Control']) and np.isnan(d.l2fc['u', 'Control']) and d.n['u', 'Control'] == 4
     tested = d.p.dropna()
-    assert len(tested) == 2 and d.padj.dropna().tolist() == pytest.approx(stats.false_discovery_control(tested).tolist())
+    assert len(tested) == 2
+    assert d.padj.dropna().tolist() == pytest.approx(stats.false_discovery_control(tested).tolist())
 
 
 def test_module_score_figures():

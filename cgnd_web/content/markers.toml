@@ -1,0 +1,15 @@
+# Gene lists offered on the Cell Type and Region Markers page (/markers), in this order; the first is the default.
+# One line per list:   "List name" = "GENE1, GENE2 GENE3"
+# Symbols or Ensembl ids, separated by commas or spaces, plotted in the order given. A list written over several
+# lines (inside triple quotes) is still shown on one line. Read on every request: edits show without a restart.
+
+# Astrocytes | endothelial | excitatory neurons | inhibitory neurons | microglia | oligodendrocytes | OPCs
+"Major cell types" = "AQP4, GFAP, GJA1, CLDN5, FLT1, PECAM1, SATB2, SLC17A7, CAMK2A, GAD1, GAD2, P2RY12, DOCK8, CD74, PLP1, MBP, ST18, OLIG2, PDGFRA, CSPG4"
+
+"Excitatory neuronal subtypes" = "SLC17A7, CUX2, RORB, THEMIS, TLE4, TSHZ2, CAMK2D, SYNPR, ZNF385D, HTR2C, RGS6, SORCS1, VAT1L, SLC5A7, NEFH, TH, NR4A2, PROX1"
+
+"Inhibitory neuronal subtypes" = "GAD1, VIP, PVALB, SST, LAMP5, RELN, BRINP3, NOS1, NPY, NRG1, CXCL14, LHX6, PAX6, SNCG, KIT, CALB2"
+
+"Glial subtypes" = "PLP1, FTH1, PTGDS, MOBP, RBFOX1, THSD7A, FSTL5, OPALIN, OLIG1, OLIG2, P2RY12, SPP1, TMEM163, DPYD, CD163, PARP8, SKAP1, HSPH1, APOD, NCOA1, RAB3IP, NRXN1, PCDH15, B2M, IFI27, DCN, CTNND2, TAGLN"
+
+"Cortical layers" = "RELN, CUX2, RORB, FEZF2, BCL11B, TLE4, MBP"
