@@ -10,10 +10,10 @@
   <header>
     <a class="brand" href="/">CGND</a>
     {# loop names unlike any page's: a template's variables are shared with the pages extending it #}
-    {% set header_tabs = [('/gene', ('/gene', '/search'), 'Gene Expression'),
-                          ('/summary', ('/summary',), 'Dataset Summary'),
+    {% set header_tabs = [('/summary', ('/summary',), 'Dataset Summary'),
                           ('/metadata', ('/metadata',), 'Transcriptomic Sample Metadata'),
                           ('/markers', ('/markers',), 'Cell Type and Region Markers'),
+                          ('/gene', ('/gene', '/search'), 'Gene Expression'),
                           ('/modules', ('/modules',), 'Spatial Gene Expression Modules')] %}
     <nav>
       {% for tab_href, tab_paths, tab_title in header_tabs %}<a href="{{ tab_href }}" class="{{ 'active' if request.path.startswith(tab_paths) else '' }}">{{ tab_title }}</a>
