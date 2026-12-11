@@ -238,7 +238,7 @@ def test_busy_plotter_refuses_figures(fetch, monkeypatch):
 
 def test_header_tabs_in_order(fetch):
     body = fetch('/').body.decode()
-    titles = ['Gene Expression', 'Dataset Summary', 'Transcriptomic Sample Metadata', 'Cell Type and Region Markers',
+    titles = ['Dataset Summary', 'Transcriptomic Sample Metadata', 'Cell Type and Region Markers', 'Gene Expression',
               'Spatial Gene Expression Modules']
     positions = [body.index(f'>{t}</a>') for t in titles]
     assert positions == sorted(positions)
